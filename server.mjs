@@ -669,10 +669,21 @@ const getMatch = (id) => must('matches', id, 'Match');
 const isOrg = (c) => ['organiser', 'admin'].includes(c.u?.role);
 const isScorer = (c, m) => m.scorerId === c.u.id || isOrg(c);
 
+// Stage order: POOL < QF < SF < F
+const STAGE_ORDER = { 'POOL': 0, 'QF': 1, 'SF': 2, 'F': 3 };
+const nextLevelStarted = (m) => {
+  const ev = by('events', m.eventId);
+  if (!ev) return false;
+  const currentStageLevel = STAGE_ORDER[m.stage] ?? -1;
+  // Check if any match in a higher stage has started
+  return db.matches.some(x => x.eventId === ev.id && STAGE_ORDER[x.stage] > currentStageLevel && STARTED.includes(x.state));
+};
+
 route('POST', '/api/matches/:id/start', (c) => {
   role(c, 'referee', 'organiser'); const m = getMatch(c.p.id), b = c.b;
   const ev = by('events', m.eventId);
   if (m.stage === 'POOL' && ev.bracketPublished && !c.b.reason) throw bad('Pool matches are locked once the bracket is published; an organiser override reason is required');
+  if (nextLevelStarted(m) && !c.b.reason) throw bad('Matches in this stage are locked because the next knockout level has already started; an organiser override reason is required');
 
   if ((m.scorerId === c.u.id || isOrg(c)) && ['In progress', 'Suspended'].includes(m.state)) { if (m.state === 'Suspended') tx(['matches'], () => { m.state = 'In progress'; }); return m; }
   if (m.state === 'Scheduled') throw bad('Match is not created yet');
@@ -690,6 +701,7 @@ route('POST', '/api/matches/:id/start', (c) => {
 route('POST', '/api/matches/:id/quick-result', (c) => {
   role(c, 'referee', 'organiser'); const m = getMatch(c.p.id), ev = by('events', m.eventId);
   if (m.stage === 'POOL' && ev.bracketPublished && !c.b.reason) throw bad('Pool matches are locked once the bracket is published');
+  if (nextLevelStarted(m) && !c.b.reason) throw bad('Matches in this stage are locked because the next knockout level has already started; an organiser override reason is required');
   if (!['Ready', 'In progress', 'Suspended', 'Completed'].includes(m.state)) throw bad(`Cannot generate a result (${m.state})`);
   if (m.state !== 'Ready' && !isScorer(c, m)) throw forbid();
   if (m.state === 'Ready' && !T().allowMultiScoring && db.matches.some((x) => x.scorerId === c.u.id && ['In progress', 'Suspended', 'Completed'].includes(x.state))) throw new HttpError(409, 'Finish or hand over your current match first');
@@ -759,6 +771,7 @@ route('POST', '/api/matches/:id/restart', (c) => {
   role(c, 'referee', 'organiser'); const m = getMatch(c.p.id), org = isOrg(c);
   const ev = by('events', m.eventId);
   if (m.stage === 'POOL' && ev.bracketPublished && !c.b.reason) throw bad('Pool matches are locked once the bracket is published; an organiser override reason is required');
+  if (nextLevelStarted(m) && !c.b.reason) throw bad('Matches in this stage are locked because the next knockout level has already started; an organiser override reason is required');
   if (m.state === 'Confirmed' && !org) throw forbid('Only organisers can restart confirmed matches');
   if (!org && !isScorer(c, m)) throw forbid();
   if (m.state === 'Confirmed' && !m.tieId) throw bad('A confirmed non-team match cannot be restarted because the draw has already advanced');

@@ -34,7 +34,7 @@ export function myMatches(root) {
     });
     return Array.from(eventGroups.entries()).map(([evName, poolMap]) => ({
       evName,
-      pools: Array.from(poolMap.entries()).map(([poolName, matches]) => ({ poolName, matches }))
+      pools: Array.from(poolMap.entries()).map(([poolName, matches]) => ({ poolName, matches: matches || [] }))
     }));
   })() : [{ matches: list }];
   
@@ -56,7 +56,7 @@ export function myMatches(root) {
         return h('div', null,
           h('h3', { style: 'margin-top: 20px; cursor: pointer; display: flex; align-items: center; gap: 8px' }, 
             h('span', { style: 'font-size: 18px; transition: transform 0.2s; transform: ' + (evExpanded ? 'rotate(90deg)' : 'rotate(-90deg)') }, '▾'),
-            h('span', null, g.evName + ' (' + g.pools.reduce((sum, p) => sum + p.matches.length, 0) + ')'),
+            h('span', null, g.evName + ' (' + g.pools.reduce((sum, p) => sum + (Array.isArray(p.matches) ? p.matches.length : 0), 0) + ')'),
             { onclick: () => { accordionState.set(evKey, !evExpanded); rerender(); } }
           ),
           evExpanded ? (g.pools.map(p => {
@@ -65,7 +65,7 @@ export function myMatches(root) {
             return h('div', null,
               h('h4', { style: 'margin-left: 12px; margin-top: 12px; cursor: pointer; display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--mut)' },
                 h('span', { style: 'font-size: 14px; transition: transform 0.2s; transform: ' + (poolExpanded ? 'rotate(90deg)' : 'rotate(-90deg)') }, '▾'),
-                h('span', null, p.poolName + ' (' + p.matches.length + ')'),
+                h('span', null, p.poolName + ' (' + (Array.isArray(p.matches) ? p.matches.length : 0) + ')'),
                 { onclick: () => { accordionState.set(poolKey, !poolExpanded); rerender(); } }
               ),
               poolExpanded ? h('div', { class: 'grid' }, p.matches.map(withBtn)) : null

@@ -363,9 +363,11 @@ function renderEventResults(root, eventId) {
   }).map(p => ({ ...p, achievements: Array.from(p.achievements) }));
   
   const teamsEl = h('div', { class: 'card' }, h('h2', null, 'Team Results'),
+    h('p', { class: 'mut' }, 'Ranking formula: 70% win percentage + 30% total wins (normalized). Tie-breaker: more wins'),
     h('table', null,
       h('thead', null,
         h('tr', null,
+          h('th', null, 'Rank'),
           h('th', null, 'Team'),
           h('th', null, 'Matches'),
           h('th', null, 'Wins'),
@@ -376,10 +378,11 @@ function renderEventResults(root, eventId) {
         )
       ),
       h('tbody', null,
-        sortedTeams.map(t => {
+        sortedTeams.map((t, index) => {
           const winPercent = t.matches > 0 ? ((t.wins / t.matches) * 100).toFixed(1) : 0;
           const score = calcScore(t.wins, t.matches).toFixed(3);
           return h('tr', null,
+            h('td', null, h('strong', null, index + 1)),
             h('td', null, link('#/entry/' + filteredEntries.find(e => e.name === t.name)?.id, t.name)),
             h('td', null, t.matches),
             h('td', null, t.wins),
@@ -394,9 +397,11 @@ function renderEventResults(root, eventId) {
   );
   
   const playersEl = h('div', { class: 'card' }, h('h2', null, 'Player Results'),
+    h('p', { class: 'mut' }, 'Ranking formula: 70% win percentage + 30% total wins (normalized). Tie-breaker: more wins'),
     h('table', null,
       h('thead', null,
         h('tr', null,
+          h('th', null, 'Rank'),
           h('th', null, 'Player'),
           h('th', null, 'Matches'),
           h('th', null, 'Wins'),
@@ -406,10 +411,11 @@ function renderEventResults(root, eventId) {
         )
       ),
       h('tbody', null,
-        sortedPlayers.map(p => {
+        sortedPlayers.map((p, index) => {
           const winPercent = p.matches > 0 ? ((p.wins / p.matches) * 100).toFixed(1) : 0;
           const score = calcScore(p.wins, p.matches).toFixed(3);
           return h('tr', null,
+            h('td', null, h('strong', null, index + 1)),
             h('td', null, link('#/player/' + S.pub.players.find(pl => pl.name === p.name)?.id, p.name)),
             h('td', null, p.matches),
             h('td', null, p.wins),

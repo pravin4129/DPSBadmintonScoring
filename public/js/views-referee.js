@@ -7,11 +7,30 @@ const rerender = () => window.dispatchEvent(new Event('rerender'));
 const B = { event: '', stage: '', tie: '' };
 const accordionState = new Map();
 
+// Stage order for lock checking
+const STAGE_ORDER = { 'POOL': 0, 'QF': 1, 'SF': 2, 'F': 3 };
+const nextLevelStarted = (m, matches) => {
+  const ev = ix.events[m.eventId];
+  if (!ev) return false;
+  const currentStageLevel = STAGE_ORDER[m.stage] ?? -1;
+  // Check if any match in a higher stage has started
+  return matches.some(x => x.eventId === ev.id && STAGE_ORDER[x.stage] > currentStageLevel && ['In progress', 'Suspended', 'Completed', 'Confirmed'].includes(x.state));
+};
+const canRestart = (m, matches) => {
+  const ev = ix.events[m.eventId];
+  if (!ev) return true;
+  if (m.stage === 'POOL' && ev.bracketPublished) return false;
+  if (nextLevelStarted(m, matches)) return false;
+  return true;
+};
+
 export function myMatches(root) {
   const u = session.user, P = S.pub;
   const tiesMine = P.ties.filter((t) => t.refereeId === u.id && t.state !== 'Completed' && t.entryAId && t.entryBId);
+  
   const quick = (m) => ['Ready', 'In progress', 'Suspended', 'Completed'].includes(m.state) && !m.tieId ? h('button', { class: 'btn sm alt', style: 'margin-left:6px', title: 'Testing shortcut: generate a random score, save and confirm the result', onclick: async () => { if (confirm(`Generate a RANDOM result for ${m.label} and confirm it? (testing only)`) && await run(() => api('POST', `/api/matches/${m.id}/quick-result`, {}), 'Random result saved and confirmed')) { await load(); rerender(); } } }, '⚡ Random result & confirm') : null;
-  const withBtn = (m) => h('div', null, matchCard(m), ['Ready', 'In progress', 'Suspended', 'Completed', 'Confirmed'].includes(m.state) ? h('a', { class: 'btn sm' + (m.state === 'Confirmed' ? ' red' : ''), href: '#/score/' + m.id }, m.state === 'Ready' ? 'Open / start' : m.state === 'Confirmed' ? 'Restart match' : 'Continue') : null, quick(m));
+  
+  const withBtn = (m) => h('div', null, matchCard(m), ['Ready', 'In progress', 'Suspended', 'Completed', 'Confirmed'].includes(m.state) && (m.state !== 'Confirmed' || canRestart(m, P.matches)) ? h('a', { class: 'btn sm' + (m.state === 'Confirmed' ? ' red' : ''), href: '#/score/' + m.id }, m.state === 'Ready' ? 'Open / start' : m.state === 'Confirmed' ? 'Restart match' : 'Continue') : null, quick(m));
   put(root, h('h1', null, 'Matches'));
 
   // Event -> Pool or stage -> Team tie -> Match
@@ -318,12 +337,12 @@ export function scoring(root, { id }) {
         h('div', { class: 'row' }, 
           m.state === 'Confirmed' ? null : h('button', { class: 'btn', onclick: confirm }, 'Confirm result'),
           h('button', { class: 'btn alt', onclick: undo }, 'Undo last point'),
-          ['organiser', 'admin'].includes(u.role) || m.state !== 'Confirmed' ? h('button', { class: 'btn alt red', onclick: () => { if (confirm2('Restart match? This will clear all points and start fresh.')) restartMatch(); } }, 'Restart match') : h('span', { class: 'mut' }, 'Restart: organiser only')
+          canRestart(m, P.matches) ? h('button', { class: 'btn alt red', onclick: () => { if (confirm2('Restart match? This will clear all points and start fresh.')) restartMatch(); } }, 'Restart match') : h('span', { class: 'mut' }, 'Match locked (next level started)')
         ))
         : [h('p', { class: 'mut' }, `Serving: ${who(r.server, r.serverIdx)} from the ${r.court} court · Receiving: ${who(other, r.receiverIdx)}`),
           h('div', { class: 'pts' }, h('button', { class: 'a', disabled: !live, onclick: () => point('A') }, '+1 ', sideLabel(m, 'A')), h('button', { class: 'b', disabled: !live, onclick: () => point('B') }, '+1 ', sideLabel(m, 'B'))),
           h('div', { class: 'row' }, h('button', { class: 'btn alt', onclick: undo, disabled: !st.rallies.length }, '↶ Undo'),
-            m.state === 'Suspended' ? h('button', { class: 'btn', onclick: async () => { if (await run(() => api('POST', `/api/matches/${id}/start`, {}))) { await load(); draw(); } } }, 'Resume') : h('button', { class: 'btn alt', onclick: async () => { await sync(); if (await run(() => api('POST', `/api/matches/${id}/suspend`, {}))) { await load(); draw(); } } }, 'Suspend'), h('button', { class: 'btn alt red', onclick: () => { if (confirm2('Restart match? This will clear all points and start fresh.')) restartMatch(); } }, 'Restart match'))],
+            m.state === 'Suspended' ? h('button', { class: 'btn', onclick: async () => { if (await run(() => api('POST', `/api/matches/${id}/start`, {}))) { await load(); draw(); } } }, 'Resume') : h('button', { class: 'btn alt', onclick: async () => { await sync(); if (await run(() => api('POST', `/api/matches/${id}/suspend`, {}))) { await load(); draw(); } } }, 'Suspend'), canRestart(m, P.matches) ? h('button', { class: 'btn alt red', onclick: () => { if (confirm2('Restart match? This will clear all points and start fresh.')) restartMatch(); } }, 'Restart match') : null)],
       r.games.length && !r.over ? h('p', { class: 'mut' }, 'Games: ' + r.games.map((g) => g.join('-')).join('  ')) : null,
       h('details', { class: 'card' }, h('summary', null, 'Faults, cards, injury, shuttle'),
         h('div', { class: 'form' }, h('label', null, 'Type', h('select', { onchange: (e) => (inc.type = e.target.value) }, ['fault', 'yellow card', 'red card', 'injury timeout', 'shuttle change'].map((x) => h('option', null, x)))), h('label', null, 'Side', h('select', { onchange: (e) => (inc.side = e.target.value) }, ['A', 'B'].map((s) => h('option', { value: s }, sideLabel(m, s))))),

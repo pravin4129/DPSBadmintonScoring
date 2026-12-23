@@ -247,6 +247,8 @@ export function eventResults(root) {
   );
   
   renderEventResults(root, '');
+  
+  renderEventResults(root, '');
 }
 
 function renderEventResults(root, eventId) {
@@ -279,11 +281,11 @@ function renderEventResults(root, eventId) {
       const { teamsEl, playersEl } = calculateResults(g.entries, g.ties, g.matches, g.event);
       
       return h('div', null,
-        h('h3', { style: 'margin-top: 20px; cursor: pointer; display: flex; align-items: center; gap: 8px', onclick: () => { eventResultsAccordionState.set(evKey, !evExpanded); renderEventResults(root, ''); } },
+        h('h3', { style: 'margin-top: 20px; cursor: pointer; display: flex; align-items: center; gap: 8px', onclick: () => { eventResultsAccordionState.set(evKey, !evExpanded); eventResults(root, ''); } },
           h('span', { style: 'font-size: 18px; transition: transform 0.2s; transform: ' + (evExpanded ? 'rotate(90deg)' : 'rotate(-90deg)') }, '▾'),
           h('span', null, g.event.name + ' (' + g.entries.length + ' entries)')
         ),
-        evExpanded ? h('div', null, teamsEl, playersEl) : null
+        evExpanded ? h('div', null, g.event.type === 'team' ? teamsEl : null, playersEl) : null
       );
     })));
     return;
@@ -291,7 +293,7 @@ function renderEventResults(root, eventId) {
   
   const { teamsEl, playersEl } = calculateResults(filteredEntries, filteredTies, filteredMatches, eventId ? ix.events[eventId] : null);
   
-  put(root, teamsEl, playersEl);
+  put(root, eventId && ix.events[eventId]?.type !== 'team' ? null : teamsEl, playersEl);
 }
 
 function calculateResults(entries, ties, matches, event) {

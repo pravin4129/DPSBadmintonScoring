@@ -292,7 +292,7 @@ function buildBracket(ev, perPool, extra) {
   if (pending.length) throw bad(`${pending.length} pool ${ev.type === 'team' ? 'tie(s)' : 'match(es)'} not finished yet`);
   const tables = pools.map((p) => ({ pool: p, rows: E.standings(p.entryIds, E.poolUnits(ev, p.id, db.matches, db.ties), { team: ev.type === 'team', order: ev.rankOrder, lots: p.lots }) }));
   const seeds = [];
-  const q = (p) => (perPool != null ? perPool : p.qualifiers || 2), maxQ = Math.max(...tables.map((t) => q(t.pool)));
+  const q = (p) => (perPool != null ? perPool : p.qualifiers ?? 2), maxQ = Math.max(...tables.map((t) => q(t.pool)));
   for (let r = 0; r < maxQ; r++) tables.forEach((t) => { if (r < q(t.pool) && t.rows[r]) seeds.push({ entryId: t.rows[r].id, poolId: t.pool.id }); });
   if (extra > 0) {
     tables.flatMap((t) => (t.rows[q(t.pool)] ? [{ row: t.rows[q(t.pool)], poolId: t.pool.id }] : [])).sort((a, b) => E.compareAvg(a.row, b.row)).slice(0, extra).forEach((c) => seeds.push({ entryId: c.row.id, poolId: c.poolId }));
@@ -546,6 +546,19 @@ route('POST', '/api/events/:id/pools', (c) => {
     makePools(ev, n, c.b.method || 'snake'); if (c.b.reason) audit(c.u, 'event', ev.id, c.b.reason, 'pool override');
   });
 });
+route('POST', '/api/events/:id/pools/add', (c) => {
+  role(c, 'organiser'); const ev = must('events', c.p.id, 'Event');
+  if (eventStarted(ev) && !c.b.reason) throw bad('Pools are locked once play starts; an organiser override reason is required');
+  const used = new Set(db.pools.filter((p) => p.eventId === ev.id).map((p) => p.name)), letter = Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i)).find((l) => !used.has('Pool ' + l));
+  if (!letter) throw bad('At most 26 pools');
+  return tx(['pools'], () => { const p = { id: nextId('PL'), eventId: ev.id, name: 'Pool ' + letter, entryIds: [], qualifiers: ev.qualifiersPerPool || 2, lots: [] }; db.pools.push(p); if (c.b.reason) audit(c.u, 'event', ev.id, c.b.reason, 'pool added'); return p; });
+});
+route('DELETE', '/api/pools/:id', (c) => {
+  role(c, 'organiser'); const p = must('pools', c.p.id, 'Pool'), ev = by('events', p.eventId);
+  if (eventStarted(ev) && !c.b?.reason) throw bad('Pools are locked once play starts; an organiser override reason is required');
+  if (nodesOf(ev).some((n) => n.poolId === p.id) || db.matches.some((m) => m.poolId === p.id)) throw bad('This pool has fixtures; delete the fixtures first');
+  tx(['pools', 'entries'], () => { db.entries.forEach((e) => { if (e.poolId === p.id) e.poolId = null; }); db.pools = db.pools.filter((x) => x.id !== p.id); });
+});
 route('POST', '/api/pools/move', (c) => {
   role(c, 'organiser'); const e = must('entries', c.b.entryId, 'Entry'), ev = by('events', e.eventId);
   if (eventStarted(ev) && !c.b.reason) throw bad('Pools are locked once play starts; an organiser override reason is required');
@@ -593,6 +606,8 @@ const isScorer = (c, m) => m.scorerId === c.u.id || isOrg(c);
 
 route('POST', '/api/matches/:id/start', (c) => {
   role(c, 'referee', 'organiser'); const m = getMatch(c.p.id), b = c.b;
+  const ev = by('events', m.eventId);
+  if (m.stage === 'POOL' && ev.bracketPublished && !c.b.reason) throw bad('Pool matches are locked once the bracket is published; an organiser override reason is required');
 
   if ((m.scorerId === c.u.id || isOrg(c)) && ['In progress', 'Suspended'].includes(m.state)) { if (m.state === 'Suspended') tx(['matches'], () => { m.state = 'In progress'; }); return m; }
   if (m.state === 'Scheduled') throw bad('Match is not created yet');
@@ -655,6 +670,8 @@ route('POST', '/api/matches/:id/end', (c) => {
 });
 route('POST', '/api/matches/:id/restart', (c) => {
   role(c, 'referee', 'organiser'); const m = getMatch(c.p.id), org = isOrg(c);
+  const ev = by('events', m.eventId);
+  if (m.stage === 'POOL' && ev.bracketPublished && !c.b.reason) throw bad('Pool matches are locked once the bracket is published; an organiser override reason is required');
   if (m.state === 'Confirmed' && !org) throw forbid('Only organisers can restart confirmed matches');
   if (!org && !isScorer(c, m)) throw forbid();
   if (m.state === 'Confirmed' && !m.tieId) throw bad('A confirmed non-team match cannot be restarted because the draw has already advanced');
@@ -667,7 +684,7 @@ route('POST', '/api/matches/:id/restart', (c) => {
     m.setup = null;
     if (c.b.ruleSetId) m.ruleSetId = c.b.ruleSetId;
     if (wasConfirmed && m.tieId) updateTie(by('ties', m.tieId));
-    audit(c.u, 'match', m.id, null, 'restarted');
+    audit(c.u, 'match', m.id, c.b.reason || null, 'restarted');
   });
   broadcast({ t: 'all' });
 });

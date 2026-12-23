@@ -232,6 +232,7 @@ const statCards = (st) => h('div', { class: 'row' }, [['Played', st.played], ['W
 const histTable = (name, st) => tableEl(name + '-history', ['Event', 'Match', 'Opponent', 'Result', 'Games'], st.history.map(({ m, s, u }) => [ix.events[m.eventId]?.name, link('#/match/' + m.id, m.label), sideLabel(m, s === 'A' ? 'B' : 'A'), u.live ? 'LIVE' : u.winner === s ? `Won${u.type && u.type !== 'normal' ? ' (' + u.type + ')' : ''}` : `Lost${u.type && u.type !== 'normal' ? ' (' + u.type + ')' : ''}`, u.games.map((g) => (s === 'A' ? g.join('-') : [...g].reverse().join('-'))).join(', ')]));
 
 const eventResultsAccordionState = new Map();
+let eventResultsSelectedEvent = '';
 
 export function eventResults(root) {
   const events = S.pub.events || [];
@@ -240,15 +241,13 @@ export function eventResults(root) {
   const matches = S.pub.matches || [];
   
   put(root, h('h1', null, 'Event Results'),
-    h('div', { class: 'card form' }, h('label', null, 'Select event', h('select', { id: 'event-select', onchange: () => { const eventId = document.getElementById('event-select').value; renderEventResults(root, eventId); } },
+    h('div', { class: 'card form' }, h('label', null, 'Select event', h('select', { value: eventResultsSelectedEvent, onchange: (e) => { eventResultsSelectedEvent = e.target.value; eventResults(root); } },
       h('option', { value: '' }, 'All events'),
       ...events.map(e => h('option', { value: e.id }, e.name))
     )))
   );
   
-  renderEventResults(root, '');
-  
-  renderEventResults(root, '');
+  renderEventResults(root, eventResultsSelectedEvent);
 }
 
 function renderEventResults(root, eventId) {
@@ -281,7 +280,7 @@ function renderEventResults(root, eventId) {
       const { teamsEl, playersEl } = calculateResults(g.entries, g.ties, g.matches, g.event);
       
       return h('div', null,
-        h('h3', { style: 'margin-top: 20px; cursor: pointer; display: flex; align-items: center; gap: 8px', onclick: () => { eventResultsAccordionState.set(evKey, !evExpanded); eventResults(root, ''); } },
+        h('h3', { style: 'margin-top: 20px; cursor: pointer; display: flex; align-items: center; gap: 8px', onclick: () => { eventResultsAccordionState.set(evKey, !evExpanded); eventResults(root); } },
           h('span', { style: 'font-size: 18px; transition: transform 0.2s; transform: ' + (evExpanded ? 'rotate(90deg)' : 'rotate(-90deg)') }, '▾'),
           h('span', null, g.event.name + ' (' + g.entries.length + ' entries)')
         ),

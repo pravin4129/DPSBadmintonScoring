@@ -1,0 +1,713 @@
+import * as E from './engine.js';
+import { put, h, api, run, toast, parseCsv, download, fmtTime } from './util.js';
+import { S, ix, load, entryName, sideLabel } from './store.js';
+
+const rerender = () => window.dispatchEvent(new Event('rerender'));
+const act = async (fn, msg) => { const r = await run(fn, msg); if (r) { await load(); rerender(); } return r; };
+const field = (label, input) => h('label', null, label, input);
+const inp = (o = {}) => h('input', o);
+const opts = (list, cur) => list.map(([v, t]) => h('option', { value: v, selected: v === cur }, t));
+const sel = (list, cur, o = {}) => h('select', o, opts(list, cur));
+
+const TEMPLATES = {
+  players: 'player_id,name,gender,category,date_of_birth,flat,phone,email,club\nP001,Aarav Kumar,M,Men,1995-04-12,A044,,,DPS\nP002,Anaya Sharma,F,Women,1996-08-30,B026,,,DPS',
+  singles: 'player_id,seed\nP001,1\nP002,',
+  doubles: 'player1_id,player2_id,pair_name,seed\nP001,P003,Aarav & Dev,1',
+  mixed: 'male_player_id,female_player_id,pair_name,seed\nP001,P002,Aarav & Anaya,1',
+  team: 'team_name,player_id,role,seed\nSmashers,P001,captain,1\nSmashers,P014,player,1\nSmashers,P022,player,1',
+};
+
+function uploader(kind, url) {
+  const ta = h('textarea', { rows: 5, placeholder: 'Paste CSV here or choose a file' }), out = h('div');
+  const file = h('input', { type: 'file', accept: '.csv,text/csv', onchange: async (e) => { const f = e.target.files[0]; if (f) { ta.value = await f.text(); preview(); } } });
+  async function preview() {
+    const rows = parseCsv(ta.value); if (!rows.length) return toast('No rows found', true);
+    const r = await run(() => api('POST', url, { rows, commit: false })); if (!r) return;
+    const cols = Object.keys(r.rows[0]?.data || {}).filter((k) => k !== 'existing');
+    out.replaceChildren(h('p', null, h('b', null, `${r.valid} valid`), ' · ', h('b', { class: r.errors ? 'err' : '' }, `${r.errors} with errors`)),
+      h('div', { class: 'scroll' }, h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['Line', 'Status', ...cols, 'Errors'].map((c) => h('th', null, c)))),
+        h('tbody', null, r.rows.map((x) => h('tr', { class: x.errors.length ? '' : 'q' }, h('td', null, x.line), h('td', null, x.status), ...cols.map((c) => h('td', null, x.data[c] ?? '')), h('td', { class: 'err' }, x.errors.join('; '))))))),
+      h('p', null, h('button', { class: 'btn', disabled: !r.valid, onclick: async () => { if (await act(() => api('POST', url, { rows, commit: true }), `Imported ${r.valid} valid row(s)`)) { ta.value = ''; out.replaceChildren(); } } }, `Import ${r.valid} valid row(s) only`), ' ', h('button', { class: 'btn alt', onclick: () => out.replaceChildren() }, 'Cancel')));
+  }
+  return h('div', null, h('div', { class: 'row' }, h('button', { class: 'btn alt sm', onclick: () => download(kind + '-template.csv', TEMPLATES[kind] + '\n') }, 'Download template'), file), ta, h('p', null, h('button', { class: 'btn', onclick: preview }, 'Preview')), out);
+}
+
+export function setup(root) {
+  const t = S.pub.tournament, A = S.admin, f = {};
+  if (!A) return put(root, h('p', null, 'Loading admin data...'));
+  const rsOpts = [['', 'Automatic (by match date)'], ...S.pub.ruleSets.map((r) => [r.id, r.name])];
+  const tf = h('div', { class: 'card' }, h('h2', null, 'Tournament'), h('div', { class: 'form' },
+    field('Name', (f.name = inp({ value: t.name }))), field('Venue', (f.venue = inp({ value: t.venue || '' }))), field('Start date', (f.startDate = inp({ type: 'date', value: t.startDate }))), field('End date', (f.endDate = inp({ type: 'date', value: t.endDate }))),
+    field('Time zone', (f.timezone = inp({ value: t.timezone }))), field('Courts (comma separated)', (f.courts = inp({ value: t.courts.join(', ') }))), field('Minimum rest (min)', (f.minRest = inp({ type: 'number', value: t.minRest }))), field('Match length for clash check (min)', (f.matchMinutes = inp({ type: 'number', value: t.matchMinutes }))),
+    field('Default scoring rules', (f.ruleSetId = sel(rsOpts, t.ruleSetId || ''))), h('label', { class: 'chk' }, (f.allow = inp({ type: 'checkbox', checked: !!t.allowMultiScoring })), 'Referees may score several matches at once'),
+    h('button', { class: 'btn', onclick: () => act(() => api('PUT', '/api/tournament', { name: f.name.value, venue: f.venue.value, startDate: f.startDate.value, endDate: f.endDate.value, timezone: f.timezone.value, courts: f.courts.value.split(','), minRest: +f.minRest.value, matchMinutes: +f.matchMinutes.value, ruleSetId: f.ruleSetId.value, allowMultiScoring: f.allow.checked }), 'Saved') }, 'Save')),
+    h('p', { class: 'mut' }, 'Automatic: BWF 3x21 until 3 Jan 2027, BWF 3x15 from 4 Jan 2027.'));
+
+  const r = {};
+  const rules = h('div', { class: 'card' }, h('h2', null, 'Scoring rules'), h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['Name', 'Games', 'Points', 'Deuce', 'Cap', 'Interval at', 'Break s', 'Change ends at', ''].map((x) => h('th', null, x)))),
+    h('tbody', null, S.pub.ruleSets.map((x) => h('tr', null, [x.name, x.games, x.points, x.deuce ? 'On' : 'Off', x.cap, x.intervalAt || 'Off', x.breakSec || '-', x.changeEndsAt || '-',
+      x.builtin ? h('td', null, h('span', { class: 'mut' }, 'Built-in')) : h('td', null, h('button', { class: 'btn sm alt', onclick: () => {
+        r.name.value = x.name; r.games.value = x.games; r.points.value = x.points; r.cap.value = x.cap; r.intervalAt.value = x.intervalAt; r.breakSec.value = x.breakSec; r.changeEndsAt.value = x.changeEndsAt; r.deuce.checked = x.deuce;
+        window.scrollTo(0, document.body.scrollHeight);
+      } }, 'Edit'), ' ', h('button', { class: 'btn sm red', onclick: () => confirm('Delete rule set ' + x.name + '?') && act(() => api('DELETE', '/api/rule-sets/' + x.id), 'Deleted') }, 'Delete'))
+    ].map((c) => h('td', null, c)))))),
+    h('h3', null, 'Add/Edit custom rule set'), h('div', { class: 'form' }, field('Name', (r.name = inp({ value: 'Custom' }))), field('Games (1, 3, 5)', (r.games = sel([[1, '1'], [3, '3'], [5, '5']], 3))), field('Points per game', (r.points = inp({ type: 'number', value: 21 }))), field('Cap', (r.cap = inp({ type: 'number', value: 30 }))),
+    field('Interval at (0 = off)', (r.intervalAt = inp({ type: 'number', value: 11 }))), field('Break between games (s)', (r.breakSec = inp({ type: 'number', value: 120 }))), field('Change ends at (final game)', (r.changeEndsAt = inp({ type: 'number', value: 11 }))), h('label', { class: 'chk' }, (r.deuce = inp({ type: 'checkbox', checked: true })), 'Deuce (win by 2)'),
+    h('p', null, h('button', { class: 'btn', onclick: async () => {
+      const body = { name: r.name.value, games: +r.games.value, points: +r.points.value, cap: +r.cap.value, intervalAt: +r.intervalAt.value, breakSec: +r.breakSec.value, changeEndsAt: +r.changeEndsAt.value, deuce: r.deuce.checked };
+      const existing = S.pub.ruleSets.find(rs => rs.name === r.name.value && !rs.builtin);
+      if (existing) {
+        await act(() => api('PUT', '/api/rule-sets/' + existing.id, body), 'Rule set updated');
+      } else {
+        await act(() => api('POST', '/api/rule-sets', body), 'Rule set added');
+      }
+    } }, 'Add/Update rule set'))));
+
+  const e = {};
+  const teamBox = h('div', { class: 'form', style: 'margin-top:10px;display:none' }, field('Men in squad', (e.men = inp({ type: 'number', value: 5 }))), field('Women in squad', (e.women = inp({ type: 'number', value: 2 }))),
+    field('Tie slots (in order)', (e.tpl = inp({ value: E.DEFAULT_TEMPLATE.map((s) => s.id).join(', ') }))), field('Max matches / player', (e.max = inp({ type: 'number', value: 2 }))), field('Min matches / player', (e.min = inp({ type: 'number', value: 1 }))),
+    field('Singles / player', (e.sing = inp({ type: 'number', value: 1 }))), field('Same pair times', (e.pair = inp({ type: 'number', value: 1 }))), field('Back-to-back', (e.b2b = sel([['warn', 'Warn'], ['block', 'Block'], ['off', 'Off']], 'warn'))),
+    h('label', { class: 'chk' }, (e.stop = inp({ type: 'checkbox' })), 'Stop the tie once a team has won'));
+  const isTeam = () => e.type.value === 'team';
+  const evForm = h('div', { class: 'card' }, h('h2', null, 'Events'),
+    h('div', { class: 'grid' }, S.pub.events.map((x) => h('a', { class: 'card', href: '#/admin/event/' + x.id, style: 'color:inherit' }, h('b', null, x.name), h('div', { class: 'mut' }, `${x.type} · ${x.status}`)))),
+    h('h3', null, 'New event'), h('div', { class: 'form' }, field('Name', (e.name = inp({ placeholder: "Men's Singles" }))),
+      field('Type', (e.type = sel([['singles', 'Singles'], ['doubles', 'Doubles'], ['mixed', 'Mixed doubles'], ['team', 'Team']], 'singles', { onchange: () => teamBox.style.display = isTeam() ? '' : 'none' }))),
+      field('Gender', (e.gender = sel([['male', 'Male'], ['female', 'Female'], ['open', 'Open']], 'male'))), field('Min age', (e.minAge = inp({ type: 'number' }))), field('Max age', (e.maxAge = inp({ type: 'number' }))), field('Age cut-off date', (e.cutoff = inp({ type: 'date' }))),
+      field('Qualifiers per pool', (e.q = inp({ type: 'number', value: 2 }))), field('Scoring rules', (e.rs = sel(rsOpts, '')))),
+    teamBox,
+    h('p', null, h('button', { class: 'btn', onclick: () => {
+      const body = { name: e.name.value, type: e.type.value, gender: e.gender.value, minAge: e.minAge.value, maxAge: e.maxAge.value, ageCutoff: e.cutoff.value, qualifiersPerPool: +e.q.value, ruleSetId: e.rs.value };
+      if (isTeam()) {
+        const slots = e.tpl.value.split(/[\s,]+/).filter(Boolean).map((id) => ({ id: id.toUpperCase(), type: id.slice(0, 2).toUpperCase() }));
+        if (slots.some((s) => !E.SLOT_GENDERS[s.type])) return toast('Slot ids must start with MS, WS, MD, WD or XD (e.g. MS1)', true);
+        Object.assign(body, { gender: 'open', squad: { men: +e.men.value, women: +e.women.value }, template: slots, stopAtWin: e.stop.checked, constraints: { maxPerPlayer: +e.max.value, minPerPlayer: +e.min.value, maxSinglesPerPlayer: +e.sing.value, maxPairRepeat: +e.pair.value, backToBack: e.b2b.value } });
+      }
+      act(() => api('POST', '/api/events', body), 'Event created');
+    } }, 'Create event')));
+
+  const u = {}, teams = A.entries.filter((x) => S.pub.events.find((ev) => ev.id === x.eventId)?.type === 'team');
+  const users = h('div', { class: 'card' }, h('h2', null, 'Users'), h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['Username', 'Name', 'Role', 'Team', ''].map((x) => h('th', null, x)))),
+    h('tbody', null, A.users.map((x) => h('tr', null, h('td', null, x.username), h('td', null, x.name), h('td', null, x.role), h('td', null, x.entryId ? entryName(x.entryId) : ''), h('td', null, h('button', { class: 'btn sm red', onclick: () => confirm('Delete user ' + x.username + '?') && act(() => api('DELETE', '/api/users/' + x.id), 'Deleted') }, 'Delete')))))),
+    h('h3', null, 'Add user'), h('div', { class: 'form' }, field('Username', (u.username = inp())), field('Password', (u.password = inp({ type: 'password' }))), field('Display name', (u.name = inp())), field('Role', (u.role = sel([['referee', 'Referee'], ['captain', 'Team captain'], ['organiser', 'Organiser']], 'referee'))),
+      field('Team (captains)', (u.entry = sel([['', '-'], ...teams.map((x) => [x.id, x.name])], ''))), h('button', { class: 'btn', onclick: () => act(() => api('POST', '/api/users', { username: u.username.value, password: u.password.value, name: u.name.value, role: u.role.value, entryId: u.entry.value }), 'User added') }, 'Add')));
+
+  // DPS Team Event entries
+  const teamEvent = S.pub.events.find(e => e.name === 'DPS Team Event');
+  let teamEventSection = null;
+  if (teamEvent) {
+    const teamEntries = A.entries.filter(e => e.eventId === teamEvent.id);
+    teamEventSection = h('div', { class: 'card' },
+      h('h2', null, 'DPS Team Event Entries (', teamEntries.length, ')'),
+      teamEntries.length === 0 ? h('p', { class: 'mut' }, 'No teams in the event') :
+      h('div', { class: 'scroll' }, h('table', { class: 'tbl' },
+        h('thead', null, h('tr', null, ['Entry ID', 'Team Name', 'Seed', ''].map((x) => h('th', null, x)))),
+        h('tbody', null, teamEntries.map((e) => h('tr', null,
+          [e.id, e.name, e.seed || ''].map((c) => h('td', null, c)),
+          h('td', null, h('button', { class: 'btn sm red', onclick: async () => {
+            if (!confirm(`Remove ${e.name} from the event?`)) return;
+            if (await act(() => api('DELETE', `/api/entries/${e.id}`), 'Entry removed from event')) {
+              // Data refreshed by act()
+            }
+          } }, 'Remove'))
+        )))
+      )),
+      h('div', { class: 'form', style: 'margin-top:10px' },
+        field('Add Team', sel([['', '-'], ...A.teams.map(t => [t.id, t.name])].filter(([id]) => !teamEntries.find(e => e.name === A.teams.find(t => t.id === id)?.name)), '')),
+        h('button', { class: 'btn', onclick: async () => {
+          const teamId = document.querySelector('select').value;
+          if (!teamId) return toast('Please select a team', true);
+          const team = A.teams.find(t => t.id === teamId);
+          if (!team) return toast('Team not found', true);
+          const importRows = team.playerIds.map((pid, i) => ({
+            team_name: team.name,
+            player_id: pid,
+            role: i === 0 ? 'captain' : 'player',
+            seed: null
+          }));
+          try {
+            const result = await run(() => api('POST', `/api/events/${teamEvent.id}/entries/import`, { rows: importRows, commit: true }));
+            if (result.errors > 0) {
+              toast(`Import failed: ${result.errors} errors`, true);
+            } else {
+              toast(`Added ${team.name} to event`);
+              // Data refreshed by act()
+            }
+          } catch (err) {
+            toast(`Failed to add team: ${err.message}`, true);
+          }
+        } }, 'Add Team')
+      )
+    );
+  }
+
+  const misc = h('div', { class: 'card' }, h('h2', null, 'Data'),
+    !S.pub.events.length ? h('p', null, h('button', { class: 'btn alt', onclick: () => confirm('Load demo players, a singles event and a team event?') && act(() => api('POST', '/api/demo'), 'Demo data loaded (captain1..4 / cap123)') }, 'Load demo data')) : null,
+    h('p', { class: 'mut' }, 'Backups: ' + (A.backups.join(', ') || 'none yet')), h('h3', null, 'Recent changes'),
+    h('div', { class: 'scroll' }, h('table', { class: 'tbl' }, h('tbody', null, A.audit.slice(0, 15).map((x) => h('tr', null, h('td', null, x.time.slice(0, 16).replace('T', ' ')), h('td', null, x.action), h('td', null, x.entityId), h('td', null, x.reason || '')))))));
+  put(root, h('h1', null, 'Tournament setup'), tf, rules, evForm, users, teamEventSection, misc);
+}
+
+export function players(root) {
+  const f = {}, A = S.admin;
+  if (!A) return put(root, h('p', null, 'Loading admin data...'));
+  const fill = (p) => { f.id.value = p.id; f.name.value = p.name; f.gender.value = p.gender; f.category.value = p.category || ''; f.dob.value = p.dob || ''; f.flat.value = p.flat || ''; f.phone.value = p.phone || ''; f.email.value = p.email || ''; f.club.value = p.club || ''; window.scrollTo(0, 0); };
+  put(root, h('h1', null, 'Player master'), h('div', { class: 'card' }, h('h2', null, 'Add or edit a player'), h('div', { class: 'form' },
+    field('Player ID', (f.id = inp())), field('Name', (f.name = inp())), field('Gender', (f.gender = sel([['M', 'Male'], ['F', 'Female']], 'M'))), field('Category', (f.category = sel([['', '-'], ['Men', 'Men'], ['Women', 'Women'], ['Boys', 'Boys'], ['Girls', 'Girls']], ''))), field('Date of birth', (f.dob = inp({ type: 'date' }))), field('Flat', (f.flat = inp())), field('Phone', (f.phone = inp())), field('Email', (f.email = inp())), field('Club', (f.club = inp())),
+    h('button', { class: 'btn', onclick: async () => { const r = await run(() => api('POST', '/api/players/import', { commit: true, rows: [{ player_id: f.id.value, name: f.name.value, gender: f.gender.value, category: f.category.value, date_of_birth: f.dob.value, flat: f.flat.value, phone: f.phone.value, email: f.email.value, club: f.club.value }] }).then((x) => { if (x.errors) throw new Error(x.rows[0].errors.join('; ')); })); if (r) { toast('Saved'); await load(); rerender(); } } }, 'Save player'))),
+  h('div', { class: 'card' }, h('h2', null, 'Upload players (CSV)'), uploader('players', '/api/players/import')),
+  h('h2', null, `Players (${A.players.length})`), h('div', { class: 'scroll' }, h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['ID', 'Name', 'Gender', 'Category', 'Date of birth', 'Flat', 'Phone', 'Club', ''].map((x) => h('th', null, x)))),
+    h('tbody', null, A.players.map((p) => h('tr', { class: 'click', onclick: () => fill(p) }, [p.id, p.name, p.gender, p.category || '', p.dob || '', p.flat || '', p.phone || '', p.club || ''].map((c) => h('td', null, c)), h('td', null, h('button', { class: 'btn sm red', onclick: (ev) => { ev.stopPropagation(); confirm('Delete ' + p.name + '?') && act(() => api('DELETE', '/api/players/' + p.id), 'Deleted'); } }, 'Delete'))))))));
+}
+
+export function teams(root) {
+  const A = S.admin;
+  if (!A) return put(root, h('p', null, 'Loading admin data...'));
+
+  // Create player map from admin data
+  const playerMap = new Map();
+  for (const p of A.players) {
+    playerMap.set(p.id, p);
+  }
+
+  const state = {
+    expandedTeam: null,
+    editingTeam: null,
+    editName: '',
+    editPlayers: new Set(),
+    editCaptain: '',
+    selectedPlayer: null
+  };
+
+  // Find which players are already in other teams
+  const getPlayersInOtherTeams = (excludeTeamId) => {
+    const set = new Set();
+    for (const team of A.teams) {
+      if (team.id === excludeTeamId) continue;
+      for (const pid of team.playerIds || []) {
+        set.add(pid);
+      }
+    }
+    return set;
+  };
+
+  const toggleExpand = (teamId) => {
+    if (state.expandedTeam === teamId) {
+      state.expandedTeam = null;
+      state.editingTeam = null;
+      state.selectedPlayer = null;
+    } else {
+      state.expandedTeam = teamId;
+      state.editingTeam = null;
+      state.selectedPlayer = null;
+    }
+    render();
+  };
+
+  const startEdit = (team) => {
+    state.editingTeam = team.id;
+    state.expandedTeam = team.id;
+    state.editPlayers = new Set(team.playerIds || []);
+    state.editCaptain = team.captainId || '';
+    state.editName = team.name;
+    state.selectedPlayer = null;
+    render();
+  };
+
+  const startNew = () => {
+    state.editingTeam = 'new';
+    state.expandedTeam = 'new';
+    state.editName = '';
+    state.editPlayers = new Set();
+    state.editCaptain = '';
+    state.selectedPlayer = null;
+    render();
+  };
+
+  const cancelEdit = () => {
+    state.editingTeam = null;
+    state.editName = '';
+    state.editPlayers = new Set();
+    state.editCaptain = '';
+    state.selectedPlayer = null;
+    render();
+  };
+
+  const saveTeam = async () => {
+    const playerIds = Array.from(state.editPlayers);
+    const captainId = state.editCaptain || null;
+    const name = state.editName;
+
+    if (!name) return toast('Team name is required', true);
+    if (!playerIds.length) return toast('Add at least one player', true);
+    if (captainId && !playerIds.includes(captainId)) return toast('Captain must be in the player list', true);
+
+    // Validate all players are Men or Women category
+    for (const pid of playerIds) {
+      const player = playerMap.get(pid);
+      if (!player || (player.category !== 'Men' && player.category !== 'Women')) {
+        return toast('Only Men and Women category players can be added to teams', true);
+      }
+    }
+
+    const r = await run(() => state.editingTeam === 'new'
+      ? api('POST', '/api/teams', { name, playerIds, captainId })
+      : api('PATCH', `/api/teams/${state.editingTeam}`, { name, playerIds, captainId }));
+
+    if (r) {
+      toast('Saved');
+      state.selectedPlayer = null;
+      cancelEdit();
+      await load();
+      rerender();
+    }
+  };
+
+  const deleteTeam = async (teamId) => {
+    if (!confirm('Delete this team?')) return;
+    if (await act(() => api('DELETE', '/api/teams/' + teamId), 'Deleted')) {
+      state.expandedTeam = null;
+      state.editingTeam = null;
+      state.selectedPlayer = null;
+    }
+  };
+
+  const togglePlayer = (playerId) => {
+    if (state.editPlayers.has(playerId)) {
+      state.editPlayers.delete(playerId);
+      if (state.editCaptain === playerId) state.editCaptain = '';
+    } else {
+      state.editPlayers.add(playerId);
+    }
+    render();
+  };
+
+  const selectPlayer = (playerId) => {
+    state.selectedPlayer = state.selectedPlayer === playerId ? null : playerId;
+    render();
+  };
+
+  const movePlayerToTeam = () => {
+    if (state.selectedPlayer && !state.editPlayers.has(state.selectedPlayer)) {
+      state.editPlayers.add(state.selectedPlayer);
+      state.selectedPlayer = null;
+      render();
+    }
+  };
+
+  const movePlayerFromTeam = () => {
+    if (state.selectedPlayer && state.editPlayers.has(state.selectedPlayer)) {
+      state.editPlayers.delete(state.selectedPlayer);
+      if (state.editCaptain === state.selectedPlayer) state.editCaptain = '';
+      state.selectedPlayer = null;
+      render();
+    }
+  };
+
+  const setCaptain = (captainId) => {
+    state.editCaptain = captainId;
+  };
+
+  const setName = (name) => {
+    state.editName = name;
+  };
+
+  const render = () => {
+    root.replaceChildren();
+    
+    const teamCards = A.teams.map((t) => {
+      const isExpanded = state.expandedTeam === t.id;
+      const isEditing = state.editingTeam === t.id;
+
+      const header = h('div', { class: 'row sp', style: 'cursor:pointer', onclick: () => toggleExpand(t.id) },
+        h('div', null,
+          h('b', null, t.name),
+          h('span', { class: 'mut', style: 'margin-left:8px' }, `(${t.men}M+${t.women}W) · Captain: ${t.captainId ? playerMap.get(t.captainId)?.name || t.captainId : '-'}`),
+          t.captainId && playerMap.get(t.captainId) ? h('span', { class: 'mut', style: 'margin-left:8px' }, `· Flat: ${playerMap.get(t.captainId).flat || '-'} · Mobile: ${playerMap.get(t.captainId).phone || '-'}`) : null
+        ),
+        h('div', { class: 'row' },
+          h('button', { class: 'btn sm red', onclick: (e) => { e.stopPropagation(); deleteTeam(t.id); } }, 'Delete'),
+          h('span', { style: 'margin-left:8px' }, isExpanded ? '▼' : '▶')
+        )
+      );
+
+      let content = null;
+      if (isExpanded) {
+        if (isEditing) {
+          const playersInOtherTeams = getPlayersInOtherTeams(t.id);
+          const availablePlayers = A.players.filter(p =>
+            !state.editPlayers.has(p.id) &&
+            (p.category === 'Men' || p.category === 'Women') &&
+            !playersInOtherTeams.has(p.id)
+          );
+          const teamPlayers = Array.from(state.editPlayers).map(pid => playerMap.get(pid)).filter(Boolean);
+          const captainOptions = [['', '-'], ...Array.from(state.editPlayers).map((pid) => [pid, playerMap.get(pid)?.name || pid])];
+          content = h('div', { style: 'padding-top:12px;border-top:1px solid var(--line);margin-top:8px' },
+            h('h3', null, 'Add players to ', t.name),
+            h('div', { class: 'row', style: 'gap:20px;margin-top:10px' },
+              h('div', { style: 'flex:1' },
+                h('h4', null, 'Available Players (', availablePlayers.length, ')'),
+                availablePlayers.length === 0 ? h('p', { class: 'mut' }, 'No available players (only Men & Women category players not in other teams can be added)') :
+                h('div', { class: 'scroll', style: 'max-height:300px;border:1px solid var(--line);padding:10px' },
+                  availablePlayers.map((p) => h('div', {
+                    style: 'padding:8px;border-bottom:1px solid var(--line);cursor:pointer;' + (state.selectedPlayer === p.id ? 'background:#e3f2fd;' : ''),
+                    onclick: () => selectPlayer(p.id)
+                  },
+                    h('b', null, p.name),
+                    h('div', { class: 'mut', style: 'font-size:12px' }, `${p.id} · ${p.gender} · Category: ${p.category || '-'} · Flat: ${p.flat || '-'}`)
+                  ))
+                )
+              ),
+              h('div', { style: 'display:flex;flex-direction:column;justify-content:center;align-items:center;gap:10px' },
+                h('button', { class: 'btn', onclick: movePlayerToTeam, disabled: !state.selectedPlayer || state.editPlayers.has(state.selectedPlayer) }, '→'),
+                h('button', { class: 'btn', onclick: movePlayerFromTeam, disabled: !state.selectedPlayer || !state.editPlayers.has(state.selectedPlayer) }, '←')
+              ),
+              h('div', { style: 'flex:1' },
+                h('h4', null, 'Team Players (', teamPlayers.length, ')'),
+                h('div', { class: 'scroll', style: 'max-height:300px;border:1px solid var(--line);padding:10px' },
+                  teamPlayers.map((p) => h('div', {
+                    style: 'padding:8px;border-bottom:1px solid var(--line);cursor:pointer;' + (state.selectedPlayer === p.id ? 'background:#e3f2fd;' : ''),
+                    onclick: () => selectPlayer(p.id)
+                  },
+                    h('b', null, p.name),
+                    h('div', { class: 'mut', style: 'font-size:12px' }, `${p.id} · ${p.gender} · Category: ${p.category || '-'} · Flat: ${p.flat || '-'}`)
+                  ))
+                )
+              )
+            ),
+            h('div', { class: 'form', style: 'margin-top:10px' },
+              field('Captain', sel(captainOptions, state.editCaptain, { onchange: (e) => setCaptain(e.target.value) })),
+              h('div', { class: 'row' },
+                h('button', { class: 'btn', onclick: saveTeam }, 'Save'),
+                h('button', { class: 'btn alt', onclick: cancelEdit }, 'Cancel')
+              )
+            )
+          );
+        } else {
+          const players = (t.playerIds || []).map((pid) => playerMap.get(pid)).filter(Boolean);
+          content = h('div', { style: 'padding-top:12px;border-top:1px solid var(--line);margin-top:8px' },
+            h('h3', null, 'Players (', players.length, ')'),
+            players.length === 0 ? h('p', { class: 'mut' }, 'No players in this team') :
+            h('div', { class: 'scroll' }, h('table', { class: 'tbl' },
+              h('thead', null, h('tr', null, ['ID', 'Name', 'Gender', 'Category', 'Flat', 'Mobile', 'Captain', ''].map((x) => h('th', null, x)))),
+              h('tbody', null, players.map((p) => h('tr', null,
+                [p.id, p.name, p.gender, p.category || '', p.flat || '', p.phone || '', t.captainId === p.id ? '✓' : ''].map((c) => h('td', null, c)),
+                h('td', null, h('button', { class: 'btn sm red', onclick: async (e) => {
+                  e.stopPropagation();
+                  if (!confirm(`Remove ${p.name} from ${t.name}?`)) return;
+                  const newPlayerIds = t.playerIds.filter(pid => pid !== p.id);
+                  const newCaptainId = t.captainId === p.id ? null : t.captainId;
+                  if (await act(() => api('PATCH', `/api/teams/${t.id}`, { name: t.name, playerIds: newPlayerIds, captainId: newCaptainId }), 'Player removed')) {
+                    state.expandedTeam = null;
+                  }
+                } }, 'Remove'))
+              )))
+            )),
+            h('div', { style: 'margin-top:10px' },
+              h('a', { href: '#', onclick: (e) => { e.preventDefault(); startEdit(t); }, style: 'color:var(--blue);text-decoration:none;font-weight:600' }, '+ Add player')
+            )
+          );
+        }
+      }
+
+      return h('div', { class: 'card' }, header, content);
+    });
+
+    let newTeamCard = null;
+    if (state.expandedTeam === 'new') {
+      const playersInOtherTeams = getPlayersInOtherTeams(null);
+      const availablePlayers = A.players.filter(p =>
+        !state.editPlayers.has(p.id) &&
+        (p.category === 'Men' || p.category === 'Women') &&
+        !playersInOtherTeams.has(p.id)
+      );
+      const teamPlayers = Array.from(state.editPlayers).map(pid => playerMap.get(pid)).filter(Boolean);
+      const captainOptions = [['', '-'], ...Array.from(state.editPlayers).map((pid) => [pid, playerMap.get(pid)?.name || pid])];
+      newTeamCard = h('div', { class: 'card' },
+        h('div', { class: 'row sp' },
+          h('b', null, 'New team'),
+          h('button', { class: 'btn sm alt', onclick: cancelEdit }, 'Cancel')
+        ),
+        h('div', { style: 'padding-top:12px;border-top:1px solid var(--line);margin-top:8px' },
+          h('div', { class: 'form' },
+            field('Team name', inp({ value: state.editName, onchange: (e) => setName(e.target.value) })),
+            h('div', { class: 'row', style: 'gap:20px;margin-top:10px' },
+              h('div', { style: 'flex:1' },
+                h('h4', null, 'Available Players (', availablePlayers.length, ')'),
+                availablePlayers.length === 0 ? h('p', { class: 'mut' }, 'No available players (only Men & Women category players not in other teams can be added)') :
+                h('div', { class: 'scroll', style: 'max-height:300px;border:1px solid var(--line);padding:10px' },
+                  availablePlayers.map((p) => h('div', {
+                    style: 'padding:8px;border-bottom:1px solid var(--line);cursor:pointer;' + (state.selectedPlayer === p.id ? 'background:#e3f2fd;' : ''),
+                    onclick: () => selectPlayer(p.id)
+                  },
+                    h('b', null, p.name),
+                    h('div', { class: 'mut', style: 'font-size:12px' }, `${p.id} · ${p.gender} · Category: ${p.category || '-'} · Flat: ${p.flat || '-'}`)
+                  ))
+                )
+              ),
+              h('div', { style: 'display:flex;flex-direction:column;justify-content:center;align-items:center;gap:10px' },
+                h('button', { class: 'btn', onclick: movePlayerToTeam, disabled: !state.selectedPlayer || state.editPlayers.has(state.selectedPlayer) }, '→'),
+                h('button', { class: 'btn', onclick: movePlayerFromTeam, disabled: !state.selectedPlayer || !state.editPlayers.has(state.selectedPlayer) }, '←')
+              ),
+              h('div', { style: 'flex:1' },
+                h('h4', null, 'Team Players (', teamPlayers.length, ')'),
+                h('div', { class: 'scroll', style: 'max-height:300px;border:1px solid var(--line);padding:10px' },
+                  teamPlayers.map((p) => h('div', {
+                    style: 'padding:8px;border-bottom:1px solid var(--line);cursor:pointer;' + (state.selectedPlayer === p.id ? 'background:#e3f2fd;' : ''),
+                    onclick: () => selectPlayer(p.id)
+                  },
+                    h('b', null, p.name),
+                    h('div', { class: 'mut', style: 'font-size:12px' }, `${p.id} · ${p.gender} · Category: ${p.category || '-'} · Flat: ${p.flat || '-'}`)
+                  ))
+                )
+              )
+            ),
+            field('Captain', sel(captainOptions, state.editCaptain, { onchange: (e) => setCaptain(e.target.value) })),
+            h('div', { class: 'row' },
+              h('button', { class: 'btn', onclick: saveTeam }, 'Save'),
+              h('button', { class: 'btn alt', onclick: cancelEdit }, 'Cancel')
+            )
+          )
+        )
+      );
+    }
+
+    put(root, h('h1', null, 'Team master'),
+      h('button', { class: 'btn', onclick: startNew }, '+ Add new team'),
+      h('div', { style: 'margin-top:12px' }, teamCards),
+      newTeamCard
+    );
+  };
+
+  render();
+}
+
+export function eventAdmin(root) {
+  const A = S.admin;
+  if (!A) return put(root, h('p', null, 'Loading admin data...'));
+
+  const eventId = window.location.hash.split('/').pop();
+  const event = S.pub.events.find(e => e.id === eventId);
+
+  if (!event) return put(root, h('p', null, 'Event not found'));
+
+  const eventEntries = A.entries.filter(e => e.eventId === eventId);
+  const eventPools = S.pub.pools.filter(p => p.eventId === eventId);
+  const eventTeams = eventEntries.map(e => {
+    const team = A.teams.find(t => t.id === e.teamId);
+    return { ...e, team };
+  }).filter(e => e.team);
+
+  put(root, h('h1', null, event.name),
+    h('div', { class: 'card' },
+      h('h2', null, 'Event Details'),
+      h('p', null, `Type: ${event.type} · Status: ${event.status} · Entries: ${eventEntries.length}`)
+    ),
+    h('div', { class: 'card' },
+      h('h2', null, 'Pool Assignments (', eventPools.length, ')'),
+      h('div', { style: 'background:#e3f2fd;padding:10px;border-radius:4px;margin-bottom:15px' },
+        h('strong', null, 'How to reassign teams (Drag & Drop):'),
+        h('ol', { style: 'margin:5px 0;padding-left:20px' },
+          h('li', null, 'Go to "Fixtures" section and click "Delete Fixtures" to remove all pool matches'),
+          h('li', null, 'Drag a team from one pool box and drop it into another'),
+          h('li', null, 'Drag a team to "Unassigned Teams" to remove it from pools'),
+          h('li', null, 'Click "Generate Fixtures" in the Fixtures section to create match schedule')
+        ),
+        h('p', { style: 'margin-top:10px;color:#d32f2f;font-weight:600' }, 'Important: Delete fixtures first before moving teams between pools.')
+      ),
+      eventPools.length === 0 ? h('div', null,
+        h('p', { class: 'mut' }, 'No pools created yet'),
+        h('div', { class: 'form', style: 'margin-top:10px' },
+          field('Number of pools', inp({ type: 'number', value: 3, min: 1, max: 26 })),
+          field('Distribution method', sel([['snake', 'Snake (seeded)'], ['random', 'Random'], ['manual', 'Manual']], 'snake')),
+          h('button', { class: 'btn', onclick: async () => {
+            const count = document.querySelector('input[type="number"]').value;
+            const method = document.querySelector('select').value;
+            if (!count || count < 1) return toast('Enter number of pools', true);
+            if (await act(() => api('POST', `/api/events/${eventId}/pools`, { count: +count, method }), 'Pools created successfully')) {
+              // Data refreshed by act()
+            }
+          } }, 'Create Pools')
+        )
+      ) : h('div', null,
+        h('div', { style: 'display:flex;gap:20px;flex-wrap:wrap;margin-top:20px' },
+          ...eventPools.map((p) => {
+            const poolTeams = p.entryIds.map(eid => eventEntries.find(e => e.id === eid)).filter(Boolean);
+            return h('div', {
+              style: 'flex:1;min-width:250px;border:2px solid var(--line);border-radius:8px;padding:15px;background:#f9f9f9',
+              ondragover: (e) => { e.preventDefault(); e.currentTarget.style.background = '#e8f5e9'; },
+              ondragleave: (e) => { e.currentTarget.style.background = '#f9f9f9'; },
+              ondrop: async (e) => {
+                e.preventDefault();
+                e.currentTarget.style.background = '#f9f9f9';
+                const entryId = e.dataTransfer.getData('text/plain');
+                if (!entryId) return;
+                try {
+                  const result = await run(() => api('POST', '/api/pools/move', { entryId, poolId: p.id }));
+                  if (result) {
+                    toast('Team moved to ' + p.name);
+                    await load();
+                    rerender();
+                  }
+                } catch (err) {
+                  toast('Cannot move: ' + err.message + '. Delete fixtures first.', true);
+                }
+              }
+            },
+              h('h4', null, p.name, ' (', poolTeams.length, ')'),
+              poolTeams.length === 0 ? h('em', { class: 'mut' }, 'No teams') :
+              h('ul', { style: 'margin:10px 0;padding-left:20px' }, poolTeams.map(t =>
+                h('li', {
+                  style: 'padding:5px;background:white;border-radius:4px;margin-bottom:5px;cursor:grab;border:1px solid var(--line)',
+                  draggable: 'true',
+                  ondragstart: (e) => {
+                    e.dataTransfer.setData('text/plain', t.id);
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.currentTarget.style.opacity = '0.5';
+                  },
+                  ondragend: (e) => {
+                    e.currentTarget.style.opacity = '1';
+                  }
+                }, t.name)
+              ))
+            );
+          }),
+          h('div', {
+            style: 'flex:1;min-width:250px;border:2px dashed var(--line);border-radius:8px;padding:15px;background:#fff8e1',
+            ondragover: (e) => { e.preventDefault(); e.currentTarget.style.background = '#fff3e0'; },
+            ondragleave: (e) => { e.currentTarget.style.background = '#fff8e1'; },
+            ondrop: async (e) => {
+              e.preventDefault();
+              e.currentTarget.style.background = '#fff8e1';
+              const entryId = e.dataTransfer.getData('text/plain');
+              if (!entryId) return;
+              try {
+                const result = await run(() => api('POST', '/api/pools/move', { entryId, poolId: null }));
+                if (result) {
+                  toast('Team moved to unassigned');
+                  await load();
+                  rerender();
+                }
+              } catch (err) {
+                toast('Cannot move: ' + err.message, true);
+              }
+            }
+          },
+            h('h4', null, 'Unassigned Teams'),
+            h('p', { class: 'mut', style: 'font-size:12px' }, 'Drag teams here to remove from pools'),
+            (() => {
+              const assignedIds = new Set(eventPools.flatMap(p => p.entryIds));
+              const unassignedTeams = eventEntries.filter(e => !assignedIds.has(e.id));
+              return unassignedTeams.length === 0 ? h('em', { class: 'mut' }, 'No unassigned teams') :
+              h('ul', { style: 'margin:10px 0;padding-left:20px' }, unassignedTeams.map(t =>
+                h('li', {
+                  style: 'padding:5px;background:white;border-radius:4px;margin-bottom:5px;cursor:grab;border:1px solid var(--line)',
+                  draggable: 'true',
+                  ondragstart: (e) => {
+                    e.dataTransfer.setData('text/plain', t.id);
+                    e.dataTransfer.effectAllowed = 'move';
+                    e.currentTarget.style.opacity = '0.5';
+                  },
+                  ondragend: (e) => {
+                    e.currentTarget.style.opacity = '1';
+                  }
+                }, t.name)
+              ));
+            })()
+          )
+        )
+      )
+    ),
+    h('div', { class: 'card' },
+      h('h2', null, 'Team Entries (', eventTeams.length, ')'),
+      eventTeams.length === 0 ? h('p', { class: 'mut' }, 'No teams in this event') :
+      h('div', { class: 'scroll' }, h('table', { class: 'tbl' },
+        h('thead', null, h('tr', null, ['Entry ID', 'Team Name', 'Pool', 'Seed', ''].map((x) => h('th', null, x)))),
+        h('tbody', null, eventTeams.map((e) => {
+          const pool = eventPools.find(p => p.entryIds.includes(e.id));
+          return h('tr', null,
+            [e.id, e.team.name, pool ? pool.name : '-', e.seed || ''].map((c) => h('td', null, c)),
+            h('td', null, h('button', { class: 'btn sm red', onclick: async () => {
+              if (!confirm(`Remove ${e.team.name} from this event?`)) return;
+              if (await act(() => api('DELETE', `/api/entries/${e.id}`), 'Entry removed from event')) {
+                // Data refreshed by act()
+              }
+            } }, 'Remove'))
+          );
+        }))
+      ))
+    ),
+    h('div', { class: 'card' },
+      h('h2', null, 'Add Team Entry'),
+      h('p', { class: 'mut' }, 'Add a team from the Team Master to this event'),
+      h('div', { class: 'form' },
+        field('Team', sel([['', '-'], ...A.teams.map(t => [t.id, t.name])].filter(([id]) => !eventTeams.find(e => e.teamId === id)), '')),
+        field('Seed', inp({ type: 'number', placeholder: 'Optional' })),
+        h('button', { class: 'btn', onclick: async () => {
+          const teamId = document.querySelector('select').value;
+          const seed = document.querySelector('input[type="number"]').value;
+          if (!teamId) return toast('Please select a team', true);
+
+          const team = A.teams.find(t => t.id === teamId);
+          if (!team) return toast('Team not found', true);
+
+          // Build import rows for team entry
+          const importRows = team.playerIds.map((pid, i) => ({
+            team_name: team.name,
+            player_id: pid,
+            role: i === 0 ? 'captain' : 'player',
+            seed: seed || null
+          }));
+
+          try {
+            const result = await run(() => api('POST', `/api/events/${eventId}/entries/import`, { rows: importRows, commit: true }));
+            if (result.errors > 0) {
+              toast(`Import failed: ${result.errors} errors`, true);
+            } else {
+              toast(`Added ${team.name} to event`);
+              // Data refreshed by act()
+            }
+          } catch (err) {
+            toast(`Failed to add team: ${err.message}`, true);
+          }
+        } }, 'Add Team')
+      )
+    ),
+    h('div', { class: 'card' },
+      h('h2', null, 'Fixtures'),
+      h('p', { class: 'mut' }, 'Generate round-robin matches for all pools'),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn alt sm', onclick: async () => {
+          if (!confirm('This will delete all pool fixtures but keep pool assignments. Continue?')) return;
+          try {
+            const result = await run(() => api('DELETE', `/api/events/${eventId}/fixtures`));
+            if (result) {
+              toast('Fixtures deleted. You can now move teams between pools.');
+              await load();
+              rerender();
+            }
+          } catch (err) {
+            toast('Failed: ' + err.message, true);
+          }
+        } }, 'Delete Fixtures'),
+        h('button', { class: 'btn', onclick: async () => {
+          if (!confirm('This will generate fixtures for all pools. Continue?')) return;
+          if (await act(() => api('POST', `/api/events/${eventId}/fixtures`), 'Fixtures generated successfully')) {
+            // Data refreshed by act()
+          }
+        } }, 'Generate Fixtures')
+      )
+    ),
+    h('div', { class: 'card' },
+      h('h2', null, 'Tie Template Configuration'),
+      h('p', { class: 'mut' }, 'Configure the match slots for each team vs team tie'),
+      h('div', { class: 'scroll' }, h('table', { class: 'tbl' },
+        h('thead', null, h('tr', null, ['Slot ID', 'Type'].map((x) => h('th', null, x)))),
+        h('tbody', null, (event.template || []).map((s) => h('tr', null,
+          [s.id, s.type].map((c) => h('td', null, c))
+        )))
+      )),
+      h('p', { class: 'mut', style: 'margin-top:10px' }, 'Current template has ' + (event.template?.length || 0) + ' slots. Each pair of teams plays ' + (event.template?.length || 0) + ' matches.')
+    )
+  );
+}

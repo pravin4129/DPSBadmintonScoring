@@ -808,6 +808,19 @@ export function eventAdmin(root) {
     h('div', { class: 'card' },
       h('h2', null, 'Knockout Bracket'),
       h('p', { class: 'mut' }, 'Generate knockout bracket from pool qualifiers'),
+      h('div', { class: 'form' },
+        field('Bracket type', sel([['auto', 'Automatic (seeded by standings)'], ['manual', 'Manual (custom matchups)']], (event.bracketConfig || {}).type || 'auto')),
+        field('Starting round', sel([['QF', 'Quarter-finals'], ['SF', 'Semi-finals'], ['F', 'Final']], (event.bracketConfig || {}).startRound || 'QF')),
+        h('button', { class: 'btn alt', style: 'margin-top:10px', onclick: async () => {
+          const type = document.querySelector('select:nth-of-type(1)').value;
+          const startRound = document.querySelector('select:nth-of-type(2)').value;
+          const current = event.bracketConfig || {};
+          const config = { ...current, type, startRound };
+          if (await act(() => api('PATCH', `/api/events/${eventId}`, { bracketConfig: config }), 'Bracket configuration saved')) {
+            // Data refreshed by act()
+          }
+        } }, 'Save Configuration')
+      ),
       h('div', { class: 'row' },
         h('button', { class: 'btn', onclick: async () => {
           if (!confirm('This will generate knockout bracket from pool standings. All pool matches must be completed. Continue?')) return;

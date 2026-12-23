@@ -460,7 +460,7 @@ function eventFields(b) {
   const gender = type === 'mixed' ? 'open' : b.gender || 'open';
   if (!['male', 'female', 'open'].includes(gender)) throw bad('gender must be male, female or open');
   const num = (v) => (v === '' || v == null ? null : +v);
-  const f = { name: String(b.name || '').trim(), type, gender, minAge: num(b.minAge), maxAge: num(b.maxAge), ageCutoff: b.ageCutoff || null, ruleSetId: b.ruleSetId || null, stageRules: b.stageRules || {}, qualifiersPerPool: +b.qualifiersPerPool || 2, stopAtWin: !!b.stopAtWin };
+  const f = { name: String(b.name || '').trim(), type, gender, minAge: num(b.minAge), maxAge: num(b.maxAge), ageCutoff: b.ageCutoff || null, ruleSetId: b.ruleSetId || null, stageRules: b.stageRules || {}, qualifiersPerPool: +b.qualifiersPerPool || 2, stopAtWin: !!b.stopAtWin, bracketConfig: b.bracketConfig || null };
   if (!f.name) throw bad('name required');
   if (type === 'team') {
     f.squad = { men: +(b.squad?.men ?? 5), women: +(b.squad?.women ?? 2) };

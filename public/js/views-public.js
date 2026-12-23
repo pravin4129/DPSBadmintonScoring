@@ -79,6 +79,37 @@ export function standingsTable(ev, pool) {
 }
 
 let evTab = 'Pools';
+function projectBracket(pools) {
+  const q = (p) => p.qualifiers ?? 2, maxQ = Math.max(0, ...pools.map(q)), seeds = [];
+  for (let r = 0; r < maxQ; r++) pools.forEach((p) => { if (r < q(p)) seeds.push({ label: p.name.replace(/^Pools*/i, '') + (r + 1), poolId: p.id }); });
+  const n = seeds.length; if (n < 2 || n > 16) return null;
+  let size = 2; while (size < n) size *= 2;
+  const slots = E.seedOrder(size).map((x) => seeds[x - 1] || null);
+  for (let i = 0; i < size; i += 2) {
+    const a = slots[i], b = slots[i + 1];
+    if (a && b && a.poolId === b.poolId) for (let j = 0; j < size; j += 2) {
+      const c = slots[j], d = slots[j + 1];
+      if (j !== i && c && d && d.poolId !== a.poolId && c.poolId !== b.poolId) { [slots[i + 1], slots[j + 1]] = [d, b]; break; }
+    }
+  }
+  const out = []; let prev = null, count = size / 2, round = 0;
+  while (count >= 1) {
+    const stage = E.stageName(count), cur = [];
+    for (let i = 0; i < count; i++) {
+      const label = stage === 'F' ? 'F' : stage + (i + 1);
+      if (round === 0) { const a = slots[2 * i], b = slots[2 * i + 1]; cur.push(a && b ? { label, round: 1, A: a.label, B: b.label } : null); }
+      else {
+        const node = { label, round: round + 1 };
+        ['A', 'B'].forEach((side, j) => { const child = prev[2 * i + j]; node[side] = child ? 'Winner of ' + child.label : (slots[2 * (2 * i + j)] || slots[2 * (2 * i + j) + 1])?.label || 'TBD'; });
+        cur.push(node);
+      }
+    }
+    out.push(...cur.filter(Boolean)); prev = cur; count /= 2; round++;
+  }
+  return out;
+}
+const projectedNote = () => h('p', { class: 'mut' }, 'Projected from pool positions (A1 = winner of Pool A, A2 = runner-up, ...). Teams are filled in once pool play is complete - TBD until then.');
+
 export function eventPage(root, { id }) {
   const ev = ix.events[id]; if (!ev) return put(root, h('p', null, 'Event not found'));
   const nodes = ev.type === 'team' ? S.pub.ties : S.pub.matches, mine = nodes.filter((n) => n.eventId === id);
@@ -91,7 +122,13 @@ export function eventPage(root, { id }) {
       body.append(...(pools.length ? pools.flatMap((p) => [h('h3', null, link('#/pool/' + p.id, p.name), h('span', { class: 'mut' }, `  top ${p.qualifiers} qualify`)), standingsTable(ev, p)]) : [h('p', { class: 'mut' }, 'Pools not created yet.')]));
     },
     Bracket: () => {
-      const ko = mine.filter((n) => n.stage !== 'POOL'); if (!ko.length) return body.append(h('p', { class: 'mut' }, 'Knockout bracket not available yet.'));
+      const ko = mine.filter((n) => n.stage !== 'POOL');
+      if (!ko.length) {
+        const pj = projectBracket(S.pub.pools.filter((p) => p.eventId === id));
+        if (!pj) return body.append(h('p', { class: 'mut' }, 'Knockout bracket not available yet.'));
+        const rs = [...new Set(pj.map((n) => n.round))].sort((a, b) => a - b);
+        return body.append(projectedNote(), h('div', { class: 'bracket' }, rs.map((r) => h('div', { class: 'bcol' }, pj.filter((n) => n.round === r).map((n) => h('div', { class: 'bnode' }, h('div', { class: 'mut' }, n.label, ' (TBD)'), ['A', 'B'].map((x) => h('div', { class: 'side' }, h('span', { class: 'n' }, n[x])))))))));
+      }
       if (!ev.bracketPublished) body.append(h('p', { class: 'badge warn' }, 'Draft - only visible to the organiser'));
       const rounds = [...new Set(ko.map((n) => n.round))].sort((a, b) => a - b);
       body.append(h('div', { class: 'bracket' }, rounds.map((r) => h('div', { class: 'bcol' }, ko.filter((n) => n.round === r).map((n) => {
@@ -105,7 +142,9 @@ export function eventPage(root, { id }) {
       const pools = S.pub.pools.filter((p) => p.eventId === id);
       if (!mine.length) body.append(h('p', { class: 'mut' }, 'No fixtures yet.'));
       for (const p of pools) { const l = mine.filter((n) => n.poolId === p.id); if (l.length) body.append(h('h3', null, p.name), h('div', { class: 'grid' }, l.map(card))); }
-      const ko = mine.filter((n) => n.stage !== 'POOL'); if (ko.length) body.append(h('h3', null, 'Knockout'), h('div', { class: 'grid' }, ko.map(card)));
+      const ko = mine.filter((n) => n.stage !== 'POOL');
+      if (ko.length) body.append(h('h3', null, 'Knockout'), h('div', { class: 'grid' }, ko.map(card)));
+      else { const pj = projectBracket(pools); if (pj) body.append(h('h3', null, 'Knockout (TBD)'), projectedNote(), h('div', { class: 'grid' }, pj.map((n) => h('div', { class: 'card' }, h('div', { class: 'mut' }, n.label, ' · TBD'), h('div', null, h('b', null, n.A), ' vs ', h('b', null, n.B)))))); }
     },
     Leaders: () => {
       const rows = S.pub.entries.filter((e) => e.eventId === id).map((e) => ({ e, st: sideStats(S.pub.matches.filter((m) => m.eventId === id), (m) => (m.sideA.entryId === e.id ? 'A' : m.sideB.entryId === e.id ? 'B' : null)) })).sort((a, b) => b.st.won - a.st.won || b.st.gw - a.st.gw);

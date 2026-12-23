@@ -19,20 +19,40 @@ export function myMatches(root) {
   const inStage = (n) => (B.stage.startsWith('stage:') ? n.stage === B.stage.slice(6) : n.poolId === B.stage);
   const ties = ev?.type === 'team' && B.stage ? P.ties.filter((t) => t.eventId === ev.id && inStage(t)) : [];
   const list = !ev ? P.matches.filter((m) => m.state !== 'Scheduled') : !B.stage ? P.matches.filter((m) => m.eventId === ev.id && m.state !== 'Scheduled') : ev.type === 'team' ? (B.tie ? P.matches.filter((m) => m.tieId === B.tie) : P.matches.filter((m) => m.eventId === ev.id && inStage(m) && m.state !== 'Scheduled')) : P.matches.filter((m) => m.eventId === ev.id && inStage(m));
-  const clearFilters = () => { B.event = ''; B.stage = ''; B.tie = ''; rerender(); };
+  
+  // Group matches by event and pool when no event is selected
+  const groupedMatches = !ev ? (() => {
+    const groups = new Map();
+    list.forEach(m => {
+      const evName = ix.events[m.eventId]?.name || 'Unknown';
+      const poolName = m.poolId ? (S.pub.pools.find(p => p.id === m.poolId)?.name || 'Unknown') : (m.stage || 'Unknown');
+      const key = evName + '||' + poolName;
+      if (!groups.has(key)) groups.set(key, { evName, poolName, matches: [] });
+      groups.get(key).matches.push(m);
+    });
+    return Array.from(groups.values());
+  })() : [{ matches: list }];
+  
   put(root, h('h2', null, 'Browse matches'),
     h('div', { class: 'card' },
       h('h3', null, 'Filters'),
       h('p', { class: 'mut' }, 'Select an event to narrow down matches, then optionally choose a pool or stage.'),
-      h('div', { style: 'display: flex; flex-direction: column; gap: 12px; margin-top: 12px' },
+      h('div', { style: 'display: flex; gap: 12px; margin-top: 12px' },
         sel('event', 'Event', P.events.map((e) => [e.id, e.name])),
         ev ? sel('stage', 'Pool / stage', stages) : null,
-        ties.length ? sel('tie', 'Team tie', ties.map((t) => [t.id, `${t.label}: ${t.entryAId ? entryName(t.entryAId) : '?'} v ${t.entryBId ? entryName(t.entryBId) : '?'}`])) : null,
-        (B.event || B.stage || B.tie) ? h('button', { class: 'btn alt', onclick: clearFilters }, 'Clear filters') : null
+        ties.length ? sel('tie', 'Team tie', ties.map((t) => [t.id, `${t.label}: ${t.entryAId ? entryName(t.entryAId) : '?'} v ${t.entryBId ? entryName(t.entryBId) : '?'}`])) : null
       ),
       B.tie ? h('p', null, h('a', { href: '#/tie/' + B.tie }, 'Open tie page (create matches)')) : null
     ),
-    list.length ? h('div', { class: 'grid' }, list.map(withBtn)) : h('p', { class: 'mut' }, 'No matches to show'));
+    groupedMatches.some(g => g.matches.length) ? h('div', null, groupedMatches.map(g => {
+      if (!ev) {
+        return h('div', null,
+          h('h3', { style: 'margin-top: 20px' }, g.evName + ' - ' + g.poolName),
+          h('div', { class: 'grid' }, g.matches.map(withBtn))
+        );
+      }
+      return h('div', { class: 'grid' }, g.matches.map(withBtn));
+    })) : h('p', { class: 'mut' }, 'No matches to show'));
 
   // Team ties
   if (tiesMine.length) put(root, h('h2', null, 'My team ties'), h('div', { class: 'grid' }, tiesMine.map(tieCard)));

@@ -231,6 +231,8 @@ function svg(W, H, poly) {
 const statCards = (st) => h('div', { class: 'row' }, [['Played', st.played], ['Won', st.won], ['Lost', st.lost], ['Games won/lost', `${st.gw}/${st.gl}`], ['Points won/lost', `${st.pf}/${st.pa}`], ['Points per game', st.ppg], ['Longest win streak', st.best]].map(([k, v]) => h('div', { class: 'card grow' }, h('div', { class: 'mut' }, k), h('b', { style: 'font-size:20px' }, v))));
 const histTable = (name, st) => tableEl(name + '-history', ['Event', 'Match', 'Opponent', 'Result', 'Games'], st.history.map(({ m, s, u }) => [ix.events[m.eventId]?.name, link('#/match/' + m.id, m.label), sideLabel(m, s === 'A' ? 'B' : 'A'), u.live ? 'LIVE' : u.winner === s ? `Won${u.type && u.type !== 'normal' ? ' (' + u.type + ')' : ''}` : `Lost${u.type && u.type !== 'normal' ? ' (' + u.type + ')' : ''}`, u.games.map((g) => (s === 'A' ? g.join('-') : [...g].reverse().join('-'))).join(', ')]));
 
+const eventResultsAccordionState = new Map();
+
 export function eventResults(root) {
   const events = S.pub.events || [];
   const entries = S.pub.entries || [];
@@ -251,18 +253,55 @@ function renderEventResults(root, eventId) {
   const entries = S.pub.entries || [];
   const ties = S.pub.ties || [];
   const matches = S.pub.matches || [];
+  const events = S.pub.events || [];
   
   const filteredEntries = eventId ? entries.filter(e => e.eventId === eventId) : entries;
   const filteredTies = eventId ? ties.filter(t => t.eventId === eventId) : ties;
   const filteredMatches = eventId ? matches.filter(m => m.eventId === eventId) : matches;
   
+  // If no event selected, group results by event
+  if (!eventId) {
+    const eventGroups = events.map(ev => {
+      const evEntries = entries.filter(e => e.eventId === ev.id);
+      const evTies = ties.filter(t => t.eventId === ev.id);
+      const evMatches = matches.filter(m => m.eventId === ev.id);
+      return {
+        event: ev,
+        entries: evEntries,
+        ties: evTies,
+        matches: evMatches
+      };
+    });
+    
+    put(root, h('div', null, eventGroups.map(g => {
+      const evKey = g.event.id;
+      const evExpanded = eventResultsAccordionState.get(evKey) !== false;
+      const { teamsEl, playersEl } = calculateResults(g.entries, g.ties, g.matches, g.event);
+      
+      return h('div', null,
+        h('h3', { style: 'margin-top: 20px; cursor: pointer; display: flex; align-items: center; gap: 8px', onclick: () => { eventResultsAccordionState.set(evKey, !evExpanded); renderEventResults(root, ''); } },
+          h('span', { style: 'font-size: 18px; transition: transform 0.2s; transform: ' + (evExpanded ? 'rotate(90deg)' : 'rotate(-90deg)') }, '▾'),
+          h('span', null, g.event.name + ' (' + g.entries.length + ' entries)')
+        ),
+        evExpanded ? h('div', null, teamsEl, playersEl) : null
+      );
+    })));
+    return;
+  }
+  
+  const { teamsEl, playersEl } = calculateResults(filteredEntries, filteredTies, filteredMatches, eventId ? ix.events[eventId] : null);
+  
+  put(root, teamsEl, playersEl);
+}
+
+function calculateResults(entries, ties, matches, event) {
   // Calculate team results
   const teamResults = {};
-  filteredTies.forEach(t => {
+  ties.forEach(t => {
     if (!t.entryAId || !t.entryBId) return;
     
-    const entryA = filteredEntries.find(e => e.id === t.entryAId);
-    const entryB = filteredEntries.find(e => e.id === t.entryBId);
+    const entryA = entries.find(e => e.id === t.entryAId);
+    const entryB = entries.find(e => e.id === t.entryBId);
     
     if (!teamResults[t.entryAId]) teamResults[t.entryAId] = { name: entryA?.name || 'Unknown', matches: 0, wins: 0, losses: 0, achievements: new Set() };
     if (!teamResults[t.entryBId]) teamResults[t.entryBId] = { name: entryB?.name || 'Unknown', matches: 0, wins: 0, losses: 0, achievements: new Set() };
@@ -319,7 +358,7 @@ function renderEventResults(root, eventId) {
   
   // Calculate player results
   const playerResults = {};
-  filteredMatches.forEach(m => {
+  matches.forEach(m => {
     if (!m.state || m.state !== 'Confirmed') return;
     
     ['A', 'B'].forEach(side => {
@@ -338,9 +377,9 @@ function renderEventResults(root, eventId) {
   });
   
   // Add player achievements from ties (only highest stage achievement)
-  filteredTies.forEach(t => {
+  ties.forEach(t => {
     if (!t.state || t.state !== 'Completed') return;
-    const tieMatches = filteredMatches.filter(m => m.tieId === t.id);
+    const tieMatches = matches.filter(m => m.tieId === t.id);
     
     tieMatches.forEach(m => {
       if (!m.state || m.state !== 'Confirmed') return;
@@ -422,7 +461,7 @@ function renderEventResults(root, eventId) {
           const score = calcScore(t.wins, t.matches).toFixed(3);
           return h('tr', null,
             h('td', null, h('strong', null, index + 1)),
-            h('td', null, link('#/entry/' + filteredEntries.find(e => e.name === t.name)?.id, t.name)),
+            h('td', null, link('#/entry/' + entries.find(e => e.name === t.name)?.id, t.name)),
             h('td', null, t.matches),
             h('td', null, t.wins),
             h('td', null, t.losses),
@@ -467,7 +506,7 @@ function renderEventResults(root, eventId) {
     )
   );
   
-  put(root, teamsEl, playersEl);
+  return { teamsEl, playersEl };
 }
 
 export function playersResults(root) {

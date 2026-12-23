@@ -24,11 +24,11 @@ export function myMatches(root) {
     h('div', { class: 'card' },
       h('h3', null, 'Filters'),
       h('p', { class: 'mut' }, 'Select an event to narrow down matches, then optionally choose a pool or stage.'),
-      h('div', { class: 'form' },
-        h('div', { style: 'grid-column: 1 / -1' }, sel('event', 'Event', P.events.map((e) => [e.id, e.name]))),
-        ev ? h('div', { style: 'grid-column: 1 / -1' }, sel('stage', 'Pool / stage', stages)) : null,
-        ties.length ? h('div', { style: 'grid-column: 1 / -1' }, sel('tie', 'Team tie', ties.map((t) => [t.id, `${t.label}: ${t.entryAId ? entryName(t.entryAId) : '?'} v ${t.entryBId ? entryName(t.entryBId) : '?'}`]))) : null,
-        (B.event || B.stage || B.tie) ? h('button', { class: 'btn alt', style: 'grid-column: 1 / -1', onclick: clearFilters }, 'Clear filters') : null
+      h('div', { style: 'display: flex; flex-direction: column; gap: 12px; margin-top: 12px' },
+        sel('event', 'Event', P.events.map((e) => [e.id, e.name])),
+        ev ? sel('stage', 'Pool / stage', stages) : null,
+        ties.length ? sel('tie', 'Team tie', ties.map((t) => [t.id, `${t.label}: ${t.entryAId ? entryName(t.entryAId) : '?'} v ${t.entryBId ? entryName(t.entryBId) : '?'}`])) : null,
+        (B.event || B.stage || B.tie) ? h('button', { class: 'btn alt', onclick: clearFilters }, 'Clear filters') : null
       ),
       B.tie ? h('p', null, h('a', { href: '#/tie/' + B.tie }, 'Open tie page (create matches)')) : null
     ),

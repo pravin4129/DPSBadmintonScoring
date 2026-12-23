@@ -613,6 +613,25 @@ route('POST', '/api/pools/move', (c) => {
 route('PATCH', '/api/pools/:id', (c) => { role(c, 'organiser'); const p = must('pools', c.p.id, 'Pool'); tx(['pools'], () => { if (c.b.qualifiers != null) p.qualifiers = +c.b.qualifiers; if (c.b.lots) p.lots = c.b.lots; if (c.b.name) p.name = c.b.name; }); });
 route('POST', '/api/events/:id/fixtures', (c) => { role(c, 'organiser'); const ev = must('events', c.p.id, 'Event'); tx(['matches', 'ties'], () => generateFixtures(ev)); });
 route('DELETE', '/api/events/:id/fixtures', (c) => { role(c, 'organiser'); const ev = must('events', c.p.id, 'Event'); tx(['matches', 'ties'], () => { db.matches = db.matches.filter((m) => !(m.eventId === ev.id && m.stage === 'POOL')); db.ties = db.ties.filter((t) => !(t.eventId === ev.id && t.stage === 'POOL')); }); });
+route('POST', '/api/events/:id/reset-matches', (c) => {
+  role(c, 'organiser'); const ev = must('events', c.p.id, 'Event');
+  tx(['matches', 'ties', 'events', 'lineups', 'auditLog'], () => {
+    const gone = db.matches.filter((m) => m.eventId === ev.id && m.stage !== 'POOL');
+    db.matches = db.matches.filter((m) => !(m.eventId === ev.id && m.stage !== 'POOL'));
+    db.ties = db.ties.filter((t) => !(t.eventId === ev.id && t.stage !== 'POOL'));
+    const tieIds = new Set(db.ties.filter((t) => t.eventId === ev.id).map((t) => t.id));
+    db.lineups = (db.lineups || []).filter((l) => !tieIds.has(l.tieId) && by('ties', l.tieId));
+    db.ties.filter((t) => t.eventId === ev.id).forEach((t) => Object.assign(t, { state: 'Scheduled', winner: null, score: { A: 0, B: 0 }, lineupSubmitted: {}, unlocked: {}, needsDecision: false }));
+    db.matches.filter((m) => m.eventId === ev.id).forEach((m) => {
+      gone.push(m);
+      Object.assign(m, { state: !m.tieId && m.sideA.entryId && m.sideB.entryId ? 'Ready' : 'Scheduled', live: null, result: null, winner: null, setup: null, rules: undefined, scorerId: null, scorerName: null, startedAt: undefined, incidents: [] });
+    });
+    gone.forEach((m) => { rallyCache.delete(m.id); fs.rmSync(rallyFile(m.id), { force: true }); });
+    ev.bracketPublished = false;
+    audit(c.u, 'event', ev.id, null, 'all matches reset');
+  });
+  broadcast({ t: 'all' });
+});
 route('POST', '/api/events/:id/bracket', (c) => {
   role(c, 'organiser'); const ev = must('events', c.p.id, 'Event');
   if (ev.bracketPublished && eventStarted(ev) && db.matches.some((m) => m.eventId === ev.id && m.stage !== 'POOL' && STARTED.includes(m.state))) throw bad('Knockout has started');

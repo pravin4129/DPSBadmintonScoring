@@ -239,6 +239,8 @@ export function eventResults(root) {
   eventResultsRoot = root;
   const events = S.pub.events || [];
   
+  root.replaceChildren();
+  
   const headerEl = h('div', null,
     h('h1', null, 'Event Results'),
     h('div', { class: 'card form' }, h('label', null, 'Select event', h('select', { value: eventResultsSelectedEvent, onchange: (e) => { eventResultsSelectedEvent = e.target.value; eventResults(root); } },

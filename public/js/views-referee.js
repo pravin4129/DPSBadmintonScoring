@@ -19,8 +19,19 @@ export function myMatches(root) {
   const inStage = (n) => (B.stage.startsWith('stage:') ? n.stage === B.stage.slice(6) : n.poolId === B.stage);
   const ties = ev?.type === 'team' && B.stage ? P.ties.filter((t) => t.eventId === ev.id && inStage(t)) : [];
   const list = !ev ? P.matches.filter((m) => m.state !== 'Scheduled') : !B.stage ? P.matches.filter((m) => m.eventId === ev.id && m.state !== 'Scheduled') : ev.type === 'team' ? (B.tie ? P.matches.filter((m) => m.tieId === B.tie) : P.matches.filter((m) => m.eventId === ev.id && inStage(m) && m.state !== 'Scheduled')) : P.matches.filter((m) => m.eventId === ev.id && inStage(m));
-  put(root, h('h2', null, 'Browse matches'), h('div', { class: 'card form' }, sel('event', 'Event (optional)', P.events.map((e) => [e.id, e.name])), ev ? sel('stage', 'Pool / stage (optional)', stages) : null, ties.length ? sel('tie', 'Team tie (optional)', ties.map((t) => [t.id, `${t.label}: ${t.entryAId ? entryName(t.entryAId) : '?'} v ${t.entryBId ? entryName(t.entryBId) : '?'}`])) : null),
-    B.tie ? h('p', null, h('a', { href: '#/tie/' + B.tie }, 'Open tie page (create matches)')) : null,
+  const clearFilters = () => { B.event = ''; B.stage = ''; B.tie = ''; rerender(); };
+  put(root, h('h2', null, 'Browse matches'),
+    h('div', { class: 'card' },
+      h('h3', null, 'Filters'),
+      h('p', { class: 'mut' }, 'Select an event to narrow down matches, then optionally choose a pool or stage.'),
+      h('div', { class: 'form' },
+        h('div', { style: 'grid-column: 1 / -1' }, sel('event', 'Event', P.events.map((e) => [e.id, e.name]))),
+        ev ? h('div', { style: 'grid-column: 1 / -1' }, sel('stage', 'Pool / stage', stages)) : null,
+        ties.length ? h('div', { style: 'grid-column: 1 / -1' }, sel('tie', 'Team tie', ties.map((t) => [t.id, `${t.label}: ${t.entryAId ? entryName(t.entryAId) : '?'} v ${t.entryBId ? entryName(t.entryBId) : '?'}`]))) : null,
+        (B.event || B.stage || B.tie) ? h('button', { class: 'btn alt', style: 'grid-column: 1 / -1', onclick: clearFilters }, 'Clear filters') : null
+      ),
+      B.tie ? h('p', null, h('a', { href: '#/tie/' + B.tie }, 'Open tie page (create matches)')) : null
+    ),
     list.length ? h('div', { class: 'grid' }, list.map(withBtn)) : h('p', { class: 'mut' }, 'No matches to show'));
 
   // Team ties

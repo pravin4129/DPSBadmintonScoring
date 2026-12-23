@@ -291,68 +291,46 @@ function buildBracket(ev, perPool, extra) {
   if (!pools.length || !nodesOf(ev).some((n) => n.stage === 'POOL')) throw bad('Generate pool fixtures first');
   if (pending.length) throw bad(`${pending.length} pool ${ev.type === 'team' ? 'tie(s)' : 'match(es)'} not finished yet`);
   
-  // Manual mode: use configured matchups
-  if (ev.bracketConfig?.type === 'manual' && ev.bracketConfig?.matchups?.length > 0) {
+  // Manual mode: first-round fixtures are defined by the organiser (e.g. A1 v B2, X1 = best extra)
+  if (ev.bracketConfig?.type === 'manual') {
     const tables = pools.map((p) => ({ pool: p, rows: E.standings(p.entryIds, E.poolUnits(ev, p.id, db.matches, db.ties), { team: ev.type === 'team', order: ev.rankOrder, lots: p.lots }) }));
-    const poolMap = new Map(pools.map((p) => [p.name, { pool: p, rows: tables.find((t) => t.pool.id === p.id)?.rows || [] }]));
-    
-    const seeds = [];
-    ev.bracketConfig.matchups.forEach((m) => {
-      const parseLabel = (label) => {
-        const match = label.match(/^([A-Z]+)(\d+)$/i);
-        if (!match) return null;
-        const [, poolName, pos] = match;
-        const poolData = poolMap.get(poolName);
-        if (!poolData) return null;
-        const idx = parseInt(pos, 10) - 1;
-        if (idx < 0 || idx >= poolData.rows.length) return null;
-        return { entryId: poolData.rows[idx].id, poolId: poolData.pool.id };
-      };
-      const a = parseLabel(m.sideA);
-      const b = parseLabel(m.sideB);
-      if (a && b) seeds.push({ a: a.entryId, b: b.entryId });
-    });
-    
-    const n = seeds.length;
-    if (n < 2) throw bad('At least 2 valid matchups are needed');
-    if (n > 16) throw bad('At most 16 matchups are supported');
-    
+    const letter = (p) => String(p.name).replace(/^pool\s*/i, '').trim().toUpperCase();
+    const q = (p) => p.qualifiers ?? 2;
+    const extras = tables.flatMap((t) => (t.rows[q(t.pool)] ? [t.rows[q(t.pool)]] : [])).sort((x, y) => E.compareAvg(x, y)).map((r) => r.id);
+    const resolve = (tok) => {
+      const m = String(tok || '').trim().toUpperCase().match(/^([A-Z]+)(\d+)$/); if (!m) throw bad('Fill in every fixture slot');
+      const n = +m[2] - 1;
+      if (m[1] === 'X') { if (!extras[n]) throw bad(tok + ' is not available (not enough pools have a next-placed team)'); return extras[n]; }
+      const t = tables.find((x) => letter(x.pool) === m[1]); if (!t) throw bad('Unknown pool in ' + tok);
+      if (!t.rows[n]) throw bad(tok + ' does not exist (pool has ' + t.rows.length + ' entries)'); return t.rows[n].id;
+    };
+    const ms = ev.bracketConfig.matchups || [], count = ms.length;
+    if (![1, 2, 4, 8].includes(count)) throw bad('Define 1, 2, 4 or 8 first-round fixtures');
+    const pairs = ms.map((m) => [resolve(m.sideA), resolve(m.sideB)]);
+    const used = pairs.flat(); if (new Set(used).size !== used.length) throw bad('A player/team is used in more than one slot');
     db.matches = db.matches.filter((m) => !(m.eventId === ev.id && m.stage !== 'POOL'));
     db.ties = db.ties.filter((t) => !(t.eventId === ev.id && t.stage !== 'POOL'));
-    
-    const startRound = ev.bracketConfig?.startRound || 'QF';
-    const roundCount = startRound === 'QF' ? 4 : startRound === 'SF' ? 2 : 1;
-    
-    let size = 2; while (size < n) size *= 2;
-    const slots = E.seedOrder(size).map((s) => seeds[s - 1] || null);
-    
-    let prev = null, count = size / 2, round = 0;
-    while (count >= 1) {
-      const stage = E.stageName(count), cur = [];
-      for (let i = 0; i < count; i++) {
+    let prev = null, cnt = count, round = 0;
+    while (cnt >= 1) {
+      const stage = E.stageName(cnt), cur = [];
+      for (let i = 0; i < cnt; i++) {
         const label = stage === 'F' ? 'F' : stage + (i + 1);
-        if (round === 0) {
-          const slot = slots[i];
-          if (slot && slot.a && slot.b) {
-            cur.push(mkNode(ev, { stage, label, round: 1, a: slot.a, b: slot.b }));
-          } else {
-            cur.push(null);
-          }
-        } else {
+        if (round === 0) cur.push(mkNode(ev, { stage, label, round: 1, a: pairs[i][0], b: pairs[i][1] }));
+        else {
           const node = mkNode(ev, { stage, label, round: round + 1 }); cur.push(node);
           [0, 1].forEach((j) => {
             const child = prev[2 * i + j], side = j ? 'B' : 'A';
-            if (child) { child.feeds = { kind: ev.type === 'team' ? 'tie' : 'match', id: node.id, side }; node['ph' + side] = `Winner of ${child.label}`; if (ev.type !== 'team') node['side' + side].placeholder = node['ph' + side]; else db.matches.filter((m) => m.tieId === node.id).forEach((m) => { m['side' + side].placeholder = node['ph' + side]; }); }
-            else { const s = slots[2 * (2 * i + j)] || slots[2 * (2 * i + j) + 1]; placeEntry(node, side, s.entryId); }
+            child.feeds = { kind: ev.type === 'team' ? 'tie' : 'match', id: node.id, side }; node['ph' + side] = `Winner of ${child.label}`;
+            if (ev.type !== 'team') node['side' + side].placeholder = node['ph' + side]; else db.matches.filter((m) => m.tieId === node.id).forEach((m) => { m['side' + side].placeholder = node['ph' + side]; });
           });
         }
       }
-      prev = cur; count /= 2; round++;
+      prev = cur; cnt /= 2; round++;
     }
     ev.bracketPublished = false;
     return;
   }
-  
+
   // Automatic mode (existing logic)
   const tables = pools.map((p) => ({ pool: p, rows: E.standings(p.entryIds, E.poolUnits(ev, p.id, db.matches, db.ties), { team: ev.type === 'team', order: ev.rankOrder, lots: p.lots }) }));
   const seeds = [];
@@ -480,7 +458,7 @@ function publicView(u) {
   const entries = db.entries.map((e) => { const team = evT[e.eventId] === 'team'; if (!team) e.playerIds.forEach((p) => vis.add(p)); return { id: e.id, eventId: e.eventId, name: e.name, seed: e.seed, poolId: e.poolId, playerIds: team ? undefined : e.playerIds }; });
   return {
     v: Date.now(), tournament: T(), ruleSets: db.ruleSets,
-    events: db.events.map(({ id, name, type, gender, minAge, maxAge, status, ruleSetId, stageRules, squad, template, constraints, stopAtWin, bracketPublished, qualifiersPerPool, ageCutoff }) => ({ id, name, type, gender, minAge, maxAge, status, ruleSetId, stageRules, squad, template, constraints, stopAtWin, bracketPublished, qualifiersPerPool, ageCutoff })),
+    events: db.events.map(({ id, name, type, gender, minAge, maxAge, status, ruleSetId, stageRules, squad, template, constraints, stopAtWin, bracketPublished, qualifiersPerPool, ageCutoff, bracketConfig }) => ({ id, name, type, gender, minAge, maxAge, status, ruleSetId, stageRules, squad, template, constraints, stopAtWin, bracketPublished, qualifiersPerPool, ageCutoff, bracketConfig })),
     entries, pools: db.pools, matches,
     ties: db.ties.filter(show).map((t) => ({ ...t, lineupSubmitted: undefined, unlocked: undefined, lineup: { A: !!t.lineupSubmitted?.[t.entryAId], B: !!t.lineupSubmitted?.[t.entryBId] } })),
     teams: db.teams.map(({ id, name, playerIds, captainId, men, women }) => ({ id, name, playerIds, captainId, men, women })),

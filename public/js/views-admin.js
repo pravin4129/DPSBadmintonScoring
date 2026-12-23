@@ -72,9 +72,14 @@ export function setup(root) {
     h('label', { class: 'chk' }, (e.stop = inp({ type: 'checkbox' })), 'Stop the tie once a team has won'));
   const isTeam = () => e.type.value === 'team';
   const evForm = h('div', { class: 'card' }, h('h2', null, 'Events'),
-    h('div', { class: 'grid' }, S.pub.events.map((x) => h('div', { class: 'card' },
-      h('a', { href: '#/admin/event/' + x.id, style: 'color:inherit;display:block' }, h('b', null, x.name), h('div', { class: 'mut' }, `${x.type} · ${x.status}`)),
-      h('button', { class: 'btn sm red', style: 'margin-top:8px', onclick: () => confirm(`Reset ALL matches of "${x.name}"?\n\nPool matches go back to the start state, all scores/results are erased, and the knockout bracket (and team line-ups) are removed.`) && act(() => api('POST', `/api/events/${x.id}/reset-matches`), `${x.name}: matches reset`) }, 'Reset matches')))),
+    h('div', { class: 'grid' }, S.pub.events.map((x) => {
+      const started = S.pub.matches.some((m) => m.eventId === x.id && ['In progress', 'Suspended', 'Completed', 'Confirmed'].includes(m.state));
+      return h('div', { class: 'card ev-card' },
+        h('a', { class: 'ev-link', href: '#/admin/event/' + x.id }, h('b', null, x.name), h('div', { class: 'mut' }, `${x.type} · ${x.status}`)),
+        started ? h('div', { class: 'ev-actions' }, h('button', { class: 'btn-reset', title: 'Erase all results and return every match to its start state', onclick: () => confirm(`Reset ALL matches of "${x.name}"?
+
+Pool matches go back to the start state, all scores/results are erased, and the knockout bracket (and team line-ups) are removed.`) && act(() => api('POST', `/api/events/${x.id}/reset-matches`), `${x.name}: matches reset`) }, h('span', { class: 'ico' }, '↺'), 'Reset matches')) : null);
+    })),
     h('h3', null, 'New event'), h('div', { class: 'form' }, field('Name', (e.name = inp({ placeholder: "Men's Singles" }))),
       field('Type', (e.type = sel([['singles', 'Singles'], ['doubles', 'Doubles'], ['mixed', 'Mixed doubles'], ['team', 'Team']], 'singles', { onchange: () => teamBox.style.display = isTeam() ? '' : 'none' }))),
       field('Gender', (e.gender = sel([['male', 'Male'], ['female', 'Female'], ['open', 'Open']], 'male'))), field('Min age', (e.minAge = inp({ type: 'number' }))), field('Max age', (e.maxAge = inp({ type: 'number' }))), field('Age cut-off date', (e.cutoff = inp({ type: 'date' }))),

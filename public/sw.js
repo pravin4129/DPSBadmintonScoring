@@ -1,4 +1,4 @@
-const CACHE = 'bad-v2';
+const CACHE = 'bad-v3';
 const SHELL = ['/', '/index.html', '/css/style.css', '/js/app.js', '/js/util.js', '/js/store.js', '/js/engine.js', '/js/views-public.js', '/js/views-admin.js', '/js/views-referee.js', '/js/views-captain.js', '/manifest.webmanifest', '/icon.svg'];
 
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });

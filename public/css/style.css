@@ -319,3 +319,13 @@ dialog { border: 0; border-radius: 12px; padding: 16px; max-width: 94vw; width: 
 dialog::backdrop { background: rgba(0, 0, 0, .45); }
 @media (max-width: 600px) { .sb .big { font-size: 48px; min-width: 70px; } .slot { grid-template-columns: 44px 1fr; } .slot > :nth-child(3) { grid-column: 2; } }
 @media print { .noprint, .top, .tabs { display: none !important; } body { background: #fff; } .card { border: 0; } }
+
+.ev-card { display: flex; flex-direction: column; gap: 10px; margin-bottom: 0; transition: box-shadow .15s, transform .15s; }
+.ev-card:hover { box-shadow: 0 6px 16px rgba(0,0,0,.1); transform: translateY(-1px); }
+.ev-card .ev-link { color: inherit; text-decoration: none; display: block; }
+.ev-card .ev-link b { font-size: 16px; }
+.ev-card .ev-actions { display: flex; justify-content: flex-end; border-top: 1px dashed var(--line); padding-top: 10px; }
+.btn-reset { display: inline-flex; align-items: center; gap: 6px; appearance: none; background: #fff5f5; color: var(--red); border: 1px solid #f3b7b7; border-radius: 999px; padding: 5px 14px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; transition: background .15s, color .15s, border-color .15s; }
+.btn-reset:hover { background: var(--red); color: #fff; border-color: var(--red); }
+.btn-reset .ico { font-size: 16px; line-height: 1; display: inline-block; transition: transform .35s; }
+.btn-reset:hover .ico { transform: rotate(-360deg); }

@@ -192,11 +192,407 @@ function svg(W, H, poly) {
 const statCards = (st) => h('div', { class: 'row' }, [['Played', st.played], ['Won', st.won], ['Lost', st.lost], ['Games won/lost', `${st.gw}/${st.gl}`], ['Points won/lost', `${st.pf}/${st.pa}`], ['Points per game', st.ppg], ['Longest win streak', st.best]].map(([k, v]) => h('div', { class: 'card grow' }, h('div', { class: 'mut' }, k), h('b', { style: 'font-size:20px' }, v))));
 const histTable = (name, st) => tableEl(name + '-history', ['Event', 'Match', 'Opponent', 'Result', 'Games'], st.history.map(({ m, s, u }) => [ix.events[m.eventId]?.name, link('#/match/' + m.id, m.label), sideLabel(m, s === 'A' ? 'B' : 'A'), u.live ? 'LIVE' : u.winner === s ? `Won${u.type && u.type !== 'normal' ? ' (' + u.type + ')' : ''}` : `Lost${u.type && u.type !== 'normal' ? ' (' + u.type + ')' : ''}`, u.games.map((g) => (s === 'A' ? g.join('-') : [...g].reverse().join('-'))).join(', ')]));
 
+export function eventResults(root) {
+  const events = S.pub.events || [];
+  const entries = S.pub.entries || [];
+  const ties = S.pub.ties || [];
+  const matches = S.pub.matches || [];
+  
+  put(root, h('h1', null, 'Event Results'),
+    h('div', { class: 'card form' }, h('label', null, 'Select event', h('select', { id: 'event-select', onchange: () => { const eventId = document.getElementById('event-select').value; renderEventResults(root, eventId); } },
+      h('option', { value: '' }, 'All events'),
+      ...events.map(e => h('option', { value: e.id }, e.name))
+    )))
+  );
+  
+  renderEventResults(root, '');
+}
+
+function renderEventResults(root, eventId) {
+  const entries = S.pub.entries || [];
+  const ties = S.pub.ties || [];
+  const matches = S.pub.matches || [];
+  
+  const filteredEntries = eventId ? entries.filter(e => e.eventId === eventId) : entries;
+  const filteredTies = eventId ? ties.filter(t => t.eventId === eventId) : ties;
+  const filteredMatches = eventId ? matches.filter(m => m.eventId === eventId) : matches;
+  
+  // Calculate team results
+  const teamResults = {};
+  filteredTies.forEach(t => {
+    if (!t.entryAId || !t.entryBId) return;
+    
+    const entryA = filteredEntries.find(e => e.id === t.entryAId);
+    const entryB = filteredEntries.find(e => e.id === t.entryBId);
+    
+    if (!teamResults[t.entryAId]) teamResults[t.entryAId] = { name: entryA?.name || 'Unknown', matches: 0, wins: 0, losses: 0, achievements: new Set() };
+    if (!teamResults[t.entryBId]) teamResults[t.entryBId] = { name: entryB?.name || 'Unknown', matches: 0, wins: 0, losses: 0, achievements: new Set() };
+    
+    teamResults[t.entryAId].matches++;
+    teamResults[t.entryBId].matches++;
+    
+    if (t.winner === 'A') {
+      teamResults[t.entryAId].wins++;
+      teamResults[t.entryBId].losses++;
+    } else if (t.winner === 'B') {
+      teamResults[t.entryBId].wins++;
+      teamResults[t.entryAId].losses++;
+    }
+    
+    // Track achievements (only highest stage achievement)
+    if (t.state === 'Completed') {
+      if (t.stage === 'F') {
+        // Final: Winner and Runner-up (highest achievements)
+        if (t.winner === 'A') {
+          teamResults[t.entryAId].achievements.clear();
+          teamResults[t.entryAId].achievements.add('Winner');
+          teamResults[t.entryBId].achievements.clear();
+          teamResults[t.entryBId].achievements.add('Runner-up');
+        } else if (t.winner === 'B') {
+          teamResults[t.entryBId].achievements.clear();
+          teamResults[t.entryBId].achievements.add('Winner');
+          teamResults[t.entryAId].achievements.clear();
+          teamResults[t.entryAId].achievements.add('Runner-up');
+        }
+      } else if (t.stage === 'SF') {
+        // Semi-final: only if not already Winner/Runner-up
+        if (!teamResults[t.entryAId].achievements.has('Winner') && !teamResults[t.entryAId].achievements.has('Runner-up')) {
+          teamResults[t.entryAId].achievements.clear();
+          teamResults[t.entryAId].achievements.add('Semi-finalist');
+        }
+        if (!teamResults[t.entryBId].achievements.has('Winner') && !teamResults[t.entryBId].achievements.has('Runner-up')) {
+          teamResults[t.entryBId].achievements.clear();
+          teamResults[t.entryBId].achievements.add('Semi-finalist');
+        }
+      } else if (t.stage === 'QF') {
+        // Quarter-final: only if not already Winner/Runner-up/Semi-finalist
+        if (!teamResults[t.entryAId].achievements.has('Winner') && !teamResults[t.entryAId].achievements.has('Runner-up') && !teamResults[t.entryAId].achievements.has('Semi-finalist')) {
+          teamResults[t.entryAId].achievements.clear();
+          teamResults[t.entryAId].achievements.add('Quarter-finalist');
+        }
+        if (!teamResults[t.entryBId].achievements.has('Winner') && !teamResults[t.entryBId].achievements.has('Runner-up') && !teamResults[t.entryBId].achievements.has('Semi-finalist')) {
+          teamResults[t.entryBId].achievements.clear();
+          teamResults[t.entryBId].achievements.add('Quarter-finalist');
+        }
+      }
+    }
+  });
+  
+  // Calculate player results
+  const playerResults = {};
+  filteredMatches.forEach(m => {
+    if (!m.state || m.state !== 'Confirmed') return;
+    
+    ['A', 'B'].forEach(side => {
+      const playerIds = m['side' + side].playerIds || [];
+      playerIds.forEach(pid => {
+        if (!playerResults[pid]) {
+          const player = S.pub.players.find(p => p.id === pid);
+          playerResults[pid] = { name: player?.name || 'Unknown', matches: 0, wins: 0, achievements: new Set() };
+        }
+        playerResults[pid].matches++;
+        if (m.winner === side) {
+          playerResults[pid].wins++;
+        }
+      });
+    });
+  });
+  
+  // Add player achievements from ties (only highest stage achievement)
+  filteredTies.forEach(t => {
+    if (!t.state || t.state !== 'Completed') return;
+    const tieMatches = filteredMatches.filter(m => m.tieId === t.id);
+    
+    tieMatches.forEach(m => {
+      if (!m.state || m.state !== 'Confirmed') return;
+      
+      ['A', 'B'].forEach(side => {
+        const playerIds = m['side' + side].playerIds || [];
+        playerIds.forEach(pid => {
+          if (!playerResults[pid]) return;
+          
+          const achievements = playerResults[pid].achievements;
+          
+          if (t.stage === 'F') {
+            achievements.clear();
+            if (t.winner === side) {
+              achievements.add('Winner');
+            } else {
+              achievements.add('Runner-up');
+            }
+          } else if (t.stage === 'SF') {
+            if (!achievements.has('Winner') && !achievements.has('Runner-up')) {
+              achievements.clear();
+              achievements.add('Semi-finalist');
+            }
+          } else if (t.stage === 'QF') {
+            if (!achievements.has('Winner') && !achievements.has('Runner-up') && !achievements.has('Semi-finalist')) {
+              achievements.clear();
+              achievements.add('Quarter-finalist');
+            }
+          }
+        });
+      });
+    });
+  });
+  
+  // Calculate performance score: weighted combination of win percentage and total wins
+  const calcScore = (wins, matches) => {
+    if (matches === 0) return 0;
+    const winPercent = wins / matches;
+    // Weight: 70% win percentage, 30% total wins (normalized)
+    return (winPercent * 0.7) + ((wins / 10) * 0.3);
+  };
+  
+  // Sort teams by performance score
+  const sortedTeams = Object.values(teamResults).sort((a, b) => {
+    const scoreA = calcScore(a.wins, a.matches);
+    const scoreB = calcScore(b.wins, b.matches);
+    if (scoreA !== scoreB) return scoreB - scoreA;
+    // Tie-breaker: more wins
+    return b.wins - a.wins;
+  }).map(t => ({ ...t, achievements: Array.from(t.achievements) }));
+  
+  // Sort players by performance score
+  const sortedPlayers = Object.values(playerResults).sort((a, b) => {
+    const scoreA = calcScore(a.wins, a.matches);
+    const scoreB = calcScore(b.wins, b.matches);
+    if (scoreA !== scoreB) return scoreB - scoreA;
+    // Tie-breaker: more wins
+    return b.wins - a.wins;
+  }).map(p => ({ ...p, achievements: Array.from(p.achievements) }));
+  
+  const teamsEl = h('div', { class: 'card' }, h('h2', null, 'Team Results'),
+    h('table', null,
+      h('thead', null,
+        h('tr', null,
+          h('th', null, 'Team'),
+          h('th', null, 'Matches'),
+          h('th', null, 'Wins'),
+          h('th', null, 'Losses'),
+          h('th', null, 'Win %'),
+          h('th', null, 'Score'),
+          h('th', null, 'Achievements')
+        )
+      ),
+      h('tbody', null,
+        sortedTeams.map(t => {
+          const winPercent = t.matches > 0 ? ((t.wins / t.matches) * 100).toFixed(1) : 0;
+          const score = calcScore(t.wins, t.matches).toFixed(3);
+          return h('tr', null,
+            h('td', null, link('#/entry/' + filteredEntries.find(e => e.name === t.name)?.id, t.name)),
+            h('td', null, t.matches),
+            h('td', null, t.wins),
+            h('td', null, t.losses),
+            h('td', null, winPercent + '%'),
+            h('td', null, score),
+            h('td', null, t.achievements.length > 0 ? h('div', null, t.achievements.map(a => h('span', { class: 'badge' + getBadgeClass(a) }, a))) : '-')
+          );
+        })
+      )
+    )
+  );
+  
+  const playersEl = h('div', { class: 'card' }, h('h2', null, 'Player Results'),
+    h('table', null,
+      h('thead', null,
+        h('tr', null,
+          h('th', null, 'Player'),
+          h('th', null, 'Matches'),
+          h('th', null, 'Wins'),
+          h('th', null, 'Win %'),
+          h('th', null, 'Score'),
+          h('th', null, 'Achievements')
+        )
+      ),
+      h('tbody', null,
+        sortedPlayers.map(p => {
+          const winPercent = p.matches > 0 ? ((p.wins / p.matches) * 100).toFixed(1) : 0;
+          const score = calcScore(p.wins, p.matches).toFixed(3);
+          return h('tr', null,
+            h('td', null, link('#/player/' + S.pub.players.find(pl => pl.name === p.name)?.id, p.name)),
+            h('td', null, p.matches),
+            h('td', null, p.wins),
+            h('td', null, winPercent + '%'),
+            h('td', null, score),
+            h('td', null, p.achievements.length > 0 ? h('div', null, p.achievements.map(a => h('span', { class: 'badge' + getBadgeClass(a) }, a))) : '-')
+          );
+        })
+      )
+    )
+  );
+  
+  put(root, teamsEl, playersEl);
+}
+
+export function playersResults(root) {
+  const players = S.pub.players || [];
+  const matches = S.pub.matches || [];
+  const ties = S.pub.ties || [];
+  
+  // Calculate achievements for each player
+  const playerAchievements = {};
+  
+  players.forEach(p => {
+    playerAchievements[p.id] = {
+      name: p.name,
+      club: p.club || '',
+      matches: 0,
+      wins: 0,
+      achievements: new Set()
+    };
+  });
+  
+  // Process matches
+  matches.forEach(m => {
+    if (!m.state || m.state !== 'Confirmed') return;
+    
+    ['A', 'B'].forEach(side => {
+      const playerIds = m['side' + side].playerIds || [];
+      playerIds.forEach(pid => {
+        if (playerAchievements[pid]) {
+          playerAchievements[pid].matches++;
+          if (m.winner === side) {
+            playerAchievements[pid].wins++;
+          }
+        }
+      });
+    });
+  });
+  
+  // Process ties for achievements (only highest stage achievement)
+  ties.forEach(t => {
+    if (!t.state || t.state !== 'Completed') return;
+    
+    const tieMatches = matches.filter(m => m.tieId === t.id);
+    tieMatches.forEach(m => {
+      if (!m.state || m.state !== 'Confirmed') return;
+      
+      ['A', 'B'].forEach(side => {
+        const playerIds = m['side' + side].playerIds || [];
+        playerIds.forEach(pid => {
+          if (!playerAchievements[pid]) return;
+          
+          const achievements = playerAchievements[pid].achievements;
+          
+          if (t.stage === 'F') {
+            achievements.clear();
+            if (t.winner === side) {
+              achievements.add('Winner');
+            } else {
+              achievements.add('Runner-up');
+            }
+          } else if (t.stage === 'SF') {
+            if (!achievements.has('Winner') && !achievements.has('Runner-up')) {
+              achievements.clear();
+              achievements.add('Semi-finalist');
+            }
+          } else if (t.stage === 'QF') {
+            if (!achievements.has('Winner') && !achievements.has('Runner-up') && !achievements.has('Semi-finalist')) {
+              achievements.clear();
+              achievements.add('Quarter-finalist');
+            }
+          }
+        });
+      });
+    });
+  });
+  
+  // Sort by achievements (Winner > Finalist > Semi-finalist > Quarter-finalist)
+  const sortedPlayers = Object.values(playerAchievements).sort((a, b) => {
+    const aBest = getAchievementScore(a.achievements);
+    const bBest = getAchievementScore(b.achievements);
+    if (aBest !== bBest) return bBest - aBest;
+    return b.wins - a.wins;
+  }).map(p => ({ ...p, achievements: Array.from(p.achievements) }));
+  
+  put(root, h('h1', null, 'Player Results'),
+    h('div', { class: 'card' }, h('h2', null, 'Achievements'),
+      h('div', { class: 'grid' }, sortedPlayers.map(p => {
+        if (!p.achievements.length && p.matches === 0) return null;
+        return h('div', { class: 'card' },
+          h('h3', null, link('#/player/' + p.id, p.name)),
+          h('p', { class: 'mut' }, p.club),
+          p.achievements.length > 0 ? h('div', null, p.achievements.map(a => 
+            h('div', { class: 'badge' + getBadgeClass(a) }, a)
+          )) : h('p', { class: 'mut' }, 'No achievements yet'),
+          h('p', { class: 'mut' }, `${p.wins} / ${p.matches} wins`)
+        );
+      }).filter(Boolean))
+    )
+  );
+}
+
+function getAchievementScore(achievements) {
+  if (!achievements || achievements.size === 0) return 0;
+  if (achievements.has('Winner')) return 4;
+  if (achievements.has('Runner-up')) return 3;
+  if (achievements.has('Semi-finalist')) return 2;
+  if (achievements.has('Quarter-finalist')) return 1;
+  return 0;
+}
+
+function getBadgeClass(achievement) {
+  switch(achievement) {
+    case 'Winner': return ' winner';
+    case 'Runner-up': return ' runner-up';
+    case 'Semi-finalist': return ' semi-finalist';
+    case 'Quarter-finalist': return ' quarter-finalist';
+    default: return '';
+  }
+}
+
 export function playerPage(root, { id }) {
   const p = ix.players[id];
   if (!p) return put(root, h('h1', null, 'Player'), h('p', { class: 'mut' }, 'No statistics are shown for this player yet.'));
   const st = sideStats(S.pub.matches, (m) => (m.sideA.playerIds.includes(id) ? 'A' : m.sideB.playerIds.includes(id) ? 'B' : null));
-  put(root, h('div', { class: 'row sp' }, h('h1', null, p.name), h('button', { class: 'btn alt sm', onclick: () => { follows.toggle(id); rerender(); } }, follows.get().has(id) ? '★ Following' : '☆ Follow')), h('p', { class: 'mut' }, p.club || ''), statCards(st), h('h2', null, 'Match history'), histTable(p.name, st));
+  
+  // Calculate tournament achievements (only highest stage achievement)
+  const achievements = new Set();
+  const playerMatches = S.pub.matches.filter(m => m.sideA.playerIds.includes(id) || m.sideB.playerIds.includes(id));
+  
+  // Check for winner/finalist/semifinalist in completed ties
+  const playerTies = new Set(playerMatches.map(m => m.tieId).filter(Boolean));
+  playerTies.forEach(tieId => {
+    const tie = S.pub.ties.find(t => t.id === tieId);
+    if (!tie || tie.state !== 'Completed') return;
+    
+    const side = tie.entryAId && playerMatches.find(m => m.tieId === tieId && m.sideA.entryId === tie.entryAId && m.sideA.playerIds.includes(id)) ? 'A' :
+               tie.entryBId && playerMatches.find(m => m.tieId === tieId && m.sideB.entryId === tie.entryBId && m.sideB.playerIds.includes(id)) ? 'B' : null;
+    if (!side) return;
+    
+    const won = tie.winner === side;
+    
+    if (tie.stage === 'F') {
+      achievements.clear();
+      achievements.add(won ? 'Winner' : 'Runner-up');
+    } else if (tie.stage === 'SF') {
+      if (!achievements.has('Winner') && !achievements.has('Runner-up')) {
+        achievements.clear();
+        achievements.add('Semi-finalist');
+      }
+    } else if (tie.stage === 'QF') {
+      if (!achievements.has('Winner') && !achievements.has('Runner-up') && !achievements.has('Semi-finalist')) {
+        achievements.clear();
+        achievements.add('Quarter-finalist');
+      }
+    }
+  });
+  
+  put(root, h('div', { class: 'row sp' }, h('h1', null, p.name), h('button', { class: 'btn alt sm', onclick: () => { follows.toggle(id); rerender(); } }, follows.get().has(id) ? '★ Following' : '☆ Follow')), h('p', { class: 'mut' }, p.club || ''));
+  
+  // Show achievements if any
+  const achievementsArray = Array.from(achievements);
+  if (achievementsArray.length > 0) {
+    put(root, h('div', { class: 'card' }, h('h2', null, 'Tournament Achievements'),
+      h('div', { class: 'grid' }, achievementsArray.map(a => h('div', { class: 'card' },
+        h('div', { class: 'badge' + getBadgeClass(a) }, a),
+        h('p', { class: 'mut' }, a === 'Winner' ? '🏆' : a === 'Runner-up' ? '🥈' : '')
+      )))
+    ));
+  }
+  
+  put(root, h('h2', null, 'Statistics'), statCards(st), h('h2', null, 'Match history'), histTable(p.name, st));
 }
 
 export function entryPage(root, { id }) {

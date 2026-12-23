@@ -10,7 +10,7 @@ const ORG = ['organiser', 'admin'], REF = ['referee', 'organiser', 'admin'], CAP
 // [pattern, view, live (re-render on data changes), roles allowed]
 const routes = [
   ['', P.liveBoard, true], ['events', P.events, true], ['event/:id', P.eventPage, true], ['pool/:id', P.poolPage, true], ['tie/:id', P.tiePage, true],
-  ['match/:id', P.matchPage, true], ['entry/:id', P.entryPage, true], ['player/:id', P.playerPage, true], ['login', login],
+  ['match/:id', P.matchPage, true], ['entry/:id', P.entryPage, true], ['player/:id', P.playerPage, true], ['players', P.playersResults, true], ['results', P.eventResults, true], ['login', login],
   ['admin', A.setup, false, ORG], ['admin/players', A.players, false, ORG], ['admin/teams', A.teams, false, ORG], ['admin/event/:id', A.eventAdmin, false, ORG],
   ['ref', R.myMatches, true, REF], ['score/:id', R.scoring, false, REF], ['captain', C.home, false, CAP], ['lineup/:id', C.lineup, false, CAP],
 ].map(([p, fn, live, roles]) => ({ re: new RegExp('^' + p.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), fn, live, roles }));
@@ -33,6 +33,7 @@ function nav(path) {
   if (u?.role === 'organiser' || u?.role === 'admin') links.push(['#/admin', 'Setup'], ['#/admin/players', 'Players'], ['#/admin/teams', 'Teams'], ['#/captain', 'Line-ups']);
   if (u && REF.includes(u.role)) links.push(['#/ref', 'Referee']);
   if (u?.role === 'captain') links.push(['#/captain', 'My team']);
+  if (u) links.push(['#/results', 'Results']);
   const nv = document.getElementById('nav'); nv.replaceChildren(...links.map(([href, t]) => h('a', { href, class: ('#/' + path === href || (href !== '#/' && ('#/' + path).startsWith(href) && !(href === '#/admin' && path.startsWith('admin/players')))) ? 'on' : '' }, t)),
     u ? h('a', { href: '#/login', title: 'Sign out' }, u.name.split(' ')[0] + ' ⎋') : h('a', { href: '#/login' }, 'Sign in'));
 }

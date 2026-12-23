@@ -809,17 +809,23 @@ export function eventAdmin(root) {
       h('h2', null, 'Knockout Bracket'),
       h('p', { class: 'mut' }, 'Generate knockout bracket from pool qualifiers'),
       h('div', { class: 'form' },
-        field('Bracket type', sel([['auto', 'Automatic (seeded by standings)'], ['manual', 'Manual (custom matchups)']], (event.bracketConfig || {}).type || 'auto')),
-        field('Starting round', sel([['QF', 'Quarter-finals'], ['SF', 'Semi-finals'], ['F', 'Final']], (event.bracketConfig || {}).startRound || 'QF')),
-        h('button', { class: 'btn alt', style: 'margin-top:10px', onclick: async () => {
-          const type = document.querySelector('select:nth-of-type(1)').value;
-          const startRound = document.querySelector('select:nth-of-type(2)').value;
-          const current = event.bracketConfig || {};
-          const config = { ...current, type, startRound };
-          if (await act(() => api('PATCH', `/api/events/${eventId}`, { bracketConfig: config }), 'Bracket configuration saved')) {
-            // Data refreshed by act()
-          }
-        } }, 'Save Configuration')
+        (() => {
+          const typeSel = sel([['auto', 'Automatic (seeded by standings)'], ['manual', 'Manual (custom matchups)']], (event.bracketConfig || {}).type || 'auto');
+          const roundSel = sel([['QF', 'Quarter-finals'], ['SF', 'Semi-finals'], ['F', 'Final']], (event.bracketConfig || {}).startRound || 'QF');
+          return h('div', null,
+            field('Bracket type', typeSel),
+            field('Starting round', roundSel),
+            h('button', { class: 'btn alt', style: 'margin-top:10px', onclick: async () => {
+              const type = typeSel.value;
+              const startRound = roundSel.value;
+              const current = event.bracketConfig || {};
+              const config = { ...current, type, startRound };
+              if (await act(() => api('PATCH', `/api/events/${eventId}`, { bracketConfig: config }), 'Bracket configuration saved')) {
+                // Data refreshed by act()
+              }
+            } }, 'Save Configuration')
+          );
+        })()
       ),
       (event.bracketConfig || {}).type === 'manual' ? (
         h('div', { style: 'margin-top:20px;padding:15px;background:#f5f5f5;border-radius:4px' },
@@ -840,24 +846,28 @@ export function eventAdmin(root) {
             });
             
             return h('div', { class: 'form' },
-              h('div', { style: 'margin-bottom:15px' },
-                h('label', null, 'Add Matchup'),
-                h('div', { class: 'row', style: 'gap:10px' },
-                  field('Side A', sel([['', '-'], ...qualifiers.map(q => [q.label, q.label])], '')),
-                  field('Side B', sel([['', '-'], ...qualifiers.map(q => [q.label, q.label])], '')),
-                  h('button', { class: 'btn', onclick: async () => {
-                    const sideA = document.querySelector('select:nth-of-type(3)').value;
-                    const sideB = document.querySelector('select:nth-of-type(4)').value;
-                    if (!sideA || !sideB) return toast('Select both sides', true);
-                    if (sideA === sideB) return toast('Cannot play against yourself', true);
-                    const newMatchups = [...matchups, { sideA, sideB }];
-                    const config = { ...(event.bracketConfig || {}), matchups: newMatchups };
-                    if (await act(() => api('PATCH', `/api/events/${eventId}`, { bracketConfig: config }), 'Matchup added')) {
-                      // Data refreshed by act()
-                    }
-                  } }, 'Add')
-                )
-              ),
+              (() => {
+                const sideASel = sel([['', '-'], ...qualifiers.map(q => [q.label, q.label])], '');
+                const sideBSel = sel([['', '-'], ...qualifiers.map(q => [q.label, q.label])], '');
+                return h('div', { style: 'margin-bottom:15px' },
+                  h('label', null, 'Add Matchup'),
+                  h('div', { class: 'row', style: 'gap:10px' },
+                    field('Side A', sideASel),
+                    field('Side B', sideBSel),
+                    h('button', { class: 'btn', onclick: async () => {
+                      const sideA = sideASel.value;
+                      const sideB = sideBSel.value;
+                      if (!sideA || !sideB) return toast('Select both sides', true);
+                      if (sideA === sideB) return toast('Cannot play against yourself', true);
+                      const newMatchups = [...matchups, { sideA, sideB }];
+                      const config = { ...(event.bracketConfig || {}), matchups: newMatchups };
+                      if (await act(() => api('PATCH', `/api/events/${eventId}`, { bracketConfig: config }), 'Matchup added')) {
+                        // Data refreshed by act()
+                      }
+                    } }, 'Add')
+                  )
+                );
+              })(),
               matchups.length > 0 ? (
                 h('div', { class: 'scroll' }, h('table', { class: 'tbl' },
                   h('thead', null, h('tr', null, ['Match', 'Side A', 'Side B', ''].map((x) => h('th', null, x)))),

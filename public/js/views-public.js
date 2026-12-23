@@ -233,24 +233,26 @@ const histTable = (name, st) => tableEl(name + '-history', ['Event', 'Match', 'O
 
 const eventResultsAccordionState = new Map();
 let eventResultsSelectedEvent = '';
+let eventResultsRoot = null;
 
 export function eventResults(root) {
+  eventResultsRoot = root;
   const events = S.pub.events || [];
-  const entries = S.pub.entries || [];
-  const ties = S.pub.ties || [];
-  const matches = S.pub.matches || [];
   
-  put(root, h('h1', null, 'Event Results'),
+  const headerEl = h('div', null,
+    h('h1', null, 'Event Results'),
     h('div', { class: 'card form' }, h('label', null, 'Select event', h('select', { value: eventResultsSelectedEvent, onchange: (e) => { eventResultsSelectedEvent = e.target.value; eventResults(root); } },
       h('option', { value: '' }, 'All events'),
       ...events.map(e => h('option', { value: e.id }, e.name))
     )))
   );
   
-  renderEventResults(root, eventResultsSelectedEvent);
+  const resultsEl = renderEventResultsEl(eventResultsSelectedEvent);
+  
+  put(root, headerEl, resultsEl);
 }
 
-function renderEventResults(root, eventId) {
+function renderEventResultsEl(eventId) {
   const entries = S.pub.entries || [];
   const ties = S.pub.ties || [];
   const matches = S.pub.matches || [];
@@ -274,25 +276,24 @@ function renderEventResults(root, eventId) {
       };
     });
     
-    put(root, h('div', null, eventGroups.map(g => {
+    return h('div', null, eventGroups.map(g => {
       const evKey = g.event.id;
       const evExpanded = eventResultsAccordionState.get(evKey) !== false;
       const { teamsEl, playersEl } = calculateResults(g.entries, g.ties, g.matches, g.event);
       
       return h('div', null,
-        h('h3', { style: 'margin-top: 20px; cursor: pointer; display: flex; align-items: center; gap: 8px', onclick: () => { eventResultsAccordionState.set(evKey, !evExpanded); eventResults(root); } },
+        h('h3', { style: 'margin-top: 20px; cursor: pointer; display: flex; align-items: center; gap: 8px', onclick: () => { eventResultsAccordionState.set(evKey, !evExpanded); eventResults(eventResultsRoot); } },
           h('span', { style: 'font-size: 18px; transition: transform 0.2s; transform: ' + (evExpanded ? 'rotate(90deg)' : 'rotate(-90deg)') }, '▾'),
           h('span', null, g.event.name + ' (' + g.entries.length + ' entries)')
         ),
         evExpanded ? h('div', null, g.event.type === 'team' ? teamsEl : null, playersEl) : null
       );
-    })));
-    return;
+    }));
   }
   
   const { teamsEl, playersEl } = calculateResults(filteredEntries, filteredTies, filteredMatches, eventId ? ix.events[eventId] : null);
   
-  put(root, eventId && ix.events[eventId]?.type !== 'team' ? null : teamsEl, playersEl);
+  return h('div', null, eventId && ix.events[eventId]?.type !== 'team' ? null : teamsEl, playersEl);
 }
 
 function calculateResults(entries, ties, matches, event) {

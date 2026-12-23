@@ -535,7 +535,10 @@ function eventFields(b) {
 }
 route('POST', '/api/events', (c) => { role(c, 'organiser'); const f = eventFields(c.b); return tx(['events'], () => { const ev = { id: nextId('E'), tournamentId: T().id, status: 'Draft', bracketPublished: false, ...f }; db.events.push(ev); return ev; }); });
 route('PATCH', '/api/events/:id', (c) => {
-  role(c, 'organiser'); const ev = must('events', c.p.id, 'Event'); if (eventStarted(ev)) throw bad('Event has started; settings are locked');
+  role(c, 'organiser'); const ev = must('events', c.p.id, 'Event');
+  // Allow bracketConfig changes even after event has started (needed for knockout bracket setup)
+  const isOnlyBracketConfig = Object.keys(c.b).length === 1 && 'bracketConfig' in c.b;
+  if (eventStarted(ev) && !isOnlyBracketConfig) throw bad('Event has started; settings are locked');
   const f = eventFields({ ...ev, ...c.b }); return tx(['events'], () => Object.assign(ev, f));
 });
 route('POST', '/api/events/:id/status', (c) => { role(c, 'organiser'); const ev = must('events', c.p.id, 'Event'); if (!['Draft', 'Running', 'Completed'].includes(c.b.status)) throw bad('Bad status'); tx(['events'], () => { ev.status = c.b.status; }); });

@@ -59,7 +59,7 @@ export function myMatches(root) {
             h('span', null, g.evName + ' (' + g.pools.reduce((sum, p) => sum + p.matches.length, 0) + ')'),
             { onclick: () => { accordionState.set(evKey, !evExpanded); rerender(); } }
           ),
-          evExpanded ? ...g.pools.map(p => {
+          evExpanded ? (g.pools.map(p => {
             const poolKey = evKey + '||' + p.poolName;
             const poolExpanded = accordionState.get(poolKey) !== false;
             return h('div', null,
@@ -70,7 +70,7 @@ export function myMatches(root) {
               ),
               poolExpanded ? h('div', { class: 'grid' }, p.matches.map(withBtn)) : null
             );
-          }) : null
+          })) : null
         );
       }
       return h('div', { class: 'grid' }, g.matches.map(withBtn));

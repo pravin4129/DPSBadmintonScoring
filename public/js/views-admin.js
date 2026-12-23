@@ -8,6 +8,8 @@ const field = (label, input) => h('label', null, label, input);
 const inp = (o = {}) => h('input', o);
 const opts = (list, cur) => list.map(([v, t]) => h('option', { value: v, selected: v === cur }, t));
 const sel = (list, cur, o = {}) => h('select', o, opts(list, cur));
+const DEFAULT_AGE_CUTOFF = '2027-01-01';
+const ageOnDate = (dob, cutoff) => { const d = new Date(dob), c = new Date(cutoff); let a = c.getFullYear() - d.getFullYear(); const m = c.getMonth() - d.getMonth(); if (m < 0 || (m === 0 && c.getDate() < d.getDate())) a--; return a; };
 
 const TEMPLATES = {
   players: 'player_id,name,gender,category,date_of_birth,flat,phone,email,club\nP001,Aarav Kumar,M,Men,1995-04-12,A044,,,DPS\nP002,Anaya Sharma,F,Women,1996-08-30,B026,,,DPS\nP003,Riyaan Khatai,M,Under 10 Boys,2016-12-15,A001,,,DPS\nP004,Tanishi Pal,F,Under 10 Girls,2016-03-20,A002,,,DPS',
@@ -681,88 +683,35 @@ export function eventAdmin(root) {
         h('div', null,
           h('p', { class: 'mut' }, 'Add individual players to this singles event'),
           h('button', { class: 'btn alt', style: 'margin-bottom:10px', onclick: async () => {
-            // Auto-populate players based on event name/category
-            // Use partial matching: "Under 8" matches "Under 8 Boys"
-            const eventName = event.name;
-            const matchingPlayers = A.players.filter(p => {
-              if (!p.category) return false;
-              // Check if event name is a substring of category or vice versa
-              return p.category.includes(eventName) || eventName.includes(p.category);
+            const cutoff = event.ageCutoff || DEFAULT_AGE_CUTOFF;
+            const wantG = event.gender === 'male' ? 'M' : event.gender === 'female' ? 'F' : null;
+            const sameEvents = S.pub.events.filter(x => x.type === 'singles' && x.gender === event.gender && x.maxAge != null).sort((a, b) => a.maxAge - b.maxAge);
+            const taken = new Set(A.entries.filter(e => sameEvents.some(x => x.id === e.eventId)).flatMap(e => e.playerIds || []));
+            const eligible = A.players.filter(p => {
+              if (!p.dob || (wantG && p.gender !== wantG) || taken.has(p.id)) return false;
+              const age = ageOnDate(p.dob, event.ageCutoff || DEFAULT_AGE_CUTOFF);
+              if (event.minAge != null && age < event.minAge) return false;
+              const best = sameEvents.find(x => age <= x.maxAge && (x.minAge == null || age >= x.minAge));
+              return best && best.id === event.id;
             });
-            
-            if (matchingPlayers.length === 0) {
-              // Try to extract age/gender from event name and match separately
-              const isBoys = eventName.toLowerCase().includes('boy');
-              const isGirls = eventName.toLowerCase().includes('girl');
-              const ageMatch = eventName.match(/\d+/);
-              
-              let filtered = A.players.filter(p => {
-                if (!p.category) return false;
-                const categoryLower = p.category.toLowerCase();
-                const matchesGender = (isBoys && categoryLower.includes('boy')) || (isGirls && categoryLower.includes('girl'));
-                const matchesAge = ageMatch && categoryLower.includes(ageMatch[0]);
-                return matchesGender || matchesAge;
-              });
-              
-              if (filtered.length > 0) {
-                if (!confirm(`Found ${filtered.length} players with matching age/gender. Add them?`)) return;
-                matchingPlayers.push(...filtered);
-              } else {
-                return toast(`No players found matching "${eventName}". Available categories: ${[...new Set(A.players.map(p => p.category).filter(Boolean))].join(', ')}`, true);
-              }
-            }
-            
-            if (!confirm(`Add ${matchingPlayers.length} players to this event?`)) return;
-            
-            try {
-              let added = 0;
-              for (const player of matchingPlayers) {
-                const existingEntry = getPlayerEntries().find(e => e.playerIds && e.playerIds.includes(player.id));
-                if (!existingEntry) {
-                  await run(() => api('POST', `/api/events/${eventId}/entries`, {
-                    name: player.name,
-                    playerIds: [player.id],
-                    seed: null
-                  }));
-                  added++;
-                }
-              }
-              if (added > 0) {
-                toast(`Added ${added} players to event`);
-                await load();
-                rerender();
-              } else {
-                toast('All matching players already in event');
-              }
-            } catch (err) {
-              toast(`Failed to add players: ${err.message}`, true);
-            }
+            if (!eligible.length) return toast(`No unassigned players with a date of birth fit ${event.name} (age on ${cutoff} within ${event.minAge ?? 0}-${event.maxAge})`, true);
+            if (!confirm(`Add ${eligible.length} players (age on ${cutoff}) to ${event.name}?`)) return;
+            const r = await run(() => api('POST', `/api/events/${eventId}/entries/import`, { rows: eligible.map(p => ({ player_id: p.id })), commit: true }));
+            if (!r) return;
+            toast(r.errors ? `Added ${r.entries}, ${r.errors} row(s) had errors` : `Added ${r.entries} players`, !!r.errors);
+            await load(); rerender();
           } }, `Auto-populate players (${event.name})`),
-          h('div', { class: 'form' },
-            field('Player', sel([['', '-'], ...A.players.map(p => [p.id, p.name])].filter(([id]) => !getPlayerEntries().find(e => e.playerIds && e.playerIds.includes(id))), '')),
-            field('Seed', inp({ type: 'number', placeholder: 'Optional' })),
-            h('button', { class: 'btn', onclick: async () => {
-              const playerId = document.querySelector('select').value;
-              const seed = document.querySelector('input[type="number"]').value;
-              if (!playerId) return toast('Please select a player', true);
-
-              const player = A.players.find(p => p.id === playerId);
-              if (!player) return toast('Player not found', true);
-
-              try {
-                await run(() => api('POST', `/api/events/${eventId}/entries`, {
-                  name: player.name,
-                  playerIds: [player.id],
-                  seed: seed || null
-                }));
-                toast(`Added ${player.name} to event`);
-                await load();
-                rerender();
-              } catch (err) {
-                toast(`Failed to add player: ${err.message}`, true);
-              }
-            } }, 'Add Player')
-          )
+          (() => {
+            const playerSel = sel([['', '-'], ...A.players.map(p => [p.id, p.name])].filter(([id]) => !id || !getPlayerEntries().find(e => e.playerIds && e.playerIds.includes(id))), ''), seedInp = inp({ type: 'number', placeholder: 'Optional' });
+            return h('div', { class: 'form' }, field('Player', playerSel), field('Seed', seedInp),
+              h('button', { class: 'btn', onclick: async () => {
+                if (!playerSel.value) return toast('Please select a player', true);
+                const r = await run(() => api('POST', `/api/events/${eventId}/entries/import`, { rows: [{ player_id: playerSel.value, seed: seedInp.value }], commit: true }));
+                if (!r) return;
+                if (r.errors) return toast(r.rows.flatMap(x => x.errors).join('; '), true);
+                toast('Player added'); await load(); rerender();
+              } }, 'Add Player'));
+          })()
         )
       ) : (
         h('div', null,

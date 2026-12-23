@@ -496,6 +496,11 @@ export function eventAdmin(root) {
     const team = A.teams.find(t => t.id === e.teamId);
     return { ...e, team };
   }).filter(e => e.team);
+  
+  const isSingles = event.type === 'singles';
+  
+  // For singles events, get player entries
+  const eventPlayerEntries = isSingles ? eventEntries.filter(e => e.playerIds && e.playerIds.length > 0) : [];
 
   put(root, h('h1', null, event.name),
     h('div', { class: 'card' },
@@ -505,14 +510,14 @@ export function eventAdmin(root) {
     h('div', { class: 'card' },
       h('h2', null, 'Pool Assignments (', eventPools.length, ')'),
       h('div', { style: 'background:#e3f2fd;padding:10px;border-radius:4px;margin-bottom:15px' },
-        h('strong', null, 'How to reassign teams (Drag & Drop):'),
+        h('strong', null, 'How to reassign ' + (isSingles ? 'players' : 'teams') + ' (Drag & Drop):'),
         h('ol', { style: 'margin:5px 0;padding-left:20px' },
           h('li', null, 'Go to "Fixtures" section and click "Delete Fixtures" to remove all pool matches'),
-          h('li', null, 'Drag a team from one pool box and drop it into another'),
-          h('li', null, 'Drag a team to "Unassigned Teams" to remove it from pools'),
+          h('li', null, 'Drag a ' + (isSingles ? 'player' : 'team') + ' from one pool box and drop it into another'),
+          h('li', null, 'Drag a ' + (isSingles ? 'player' : 'team') + ' to "Unassigned ' + (isSingles ? 'Players' : 'Teams') + '" to remove it from pools'),
           h('li', null, 'Click "Generate Fixtures" in the Fixtures section to create match schedule')
         ),
-        h('p', { style: 'margin-top:10px;color:#d32f2f;font-weight:600' }, 'Important: Delete fixtures first before moving teams between pools.')
+        h('p', { style: 'margin-top:10px;color:#d32f2f;font-weight:600' }, 'Important: Delete fixtures first before moving ' + (isSingles ? 'players' : 'teams') + ' between pools.')
       ),
       eventPools.length === 0 ? h('div', null,
         h('p', { class: 'mut' }, 'No pools created yet'),
@@ -531,7 +536,11 @@ export function eventAdmin(root) {
       ) : h('div', null,
         h('div', { style: 'display:flex;gap:20px;flex-wrap:wrap;margin-top:20px' },
           ...eventPools.map((p) => {
-            const poolTeams = p.entryIds.map(eid => eventEntries.find(e => e.id === eid)).filter(Boolean);
+            const poolEntries = p.entryIds.map(eid => eventEntries.find(e => e.id === eid)).filter(Boolean);
+            const poolItems = isSingles ? poolEntries.map(e => {
+              const player = A.players.find(p => e.playerIds && e.playerIds.includes(p.id));
+              return player ? { id: e.id, name: player.name } : null;
+            }).filter(Boolean) : poolEntries;
             return h('div', {
               style: 'flex:1;min-width:250px;border:2px solid var(--line);border-radius:8px;padding:15px;background:#f9f9f9',
               ondragover: (e) => { e.preventDefault(); e.currentTarget.style.background = '#e8f5e9'; },
@@ -553,9 +562,9 @@ export function eventAdmin(root) {
                 }
               }
             },
-              h('h4', null, p.name, ' (', poolTeams.length, ')'),
-              poolTeams.length === 0 ? h('em', { class: 'mut' }, 'No teams') :
-              h('ul', { style: 'margin:10px 0;padding-left:20px' }, poolTeams.map(t =>
+              h('h4', null, p.name, ' (', poolItems.length, ')'),
+              poolItems.length === 0 ? h('em', { class: 'mut' }, 'No ' + (isSingles ? 'players' : 'teams')) :
+              h('ul', { style: 'margin:10px 0;padding-left:20px' }, poolItems.map(t =>
                 h('li', {
                   style: 'padding:5px;background:white;border-radius:4px;margin-bottom:5px;cursor:grab;border:1px solid var(--line)',
                   draggable: 'true',
@@ -583,7 +592,7 @@ export function eventAdmin(root) {
               try {
                 const result = await run(() => api('POST', '/api/pools/move', { entryId, poolId: null }));
                 if (result) {
-                  toast('Team moved to unassigned');
+                  toast('Moved to unassigned');
                   await load();
                   rerender();
                 }
@@ -592,13 +601,17 @@ export function eventAdmin(root) {
               }
             }
           },
-            h('h4', null, 'Unassigned Teams'),
-            h('p', { class: 'mut', style: 'font-size:12px' }, 'Drag teams here to remove from pools'),
+            h('h4', null, 'Unassigned ' + (isSingles ? 'Players' : 'Teams')),
+            h('p', { class: 'mut', style: 'font-size:12px' }, 'Drag ' + (isSingles ? 'players' : 'teams') + ' here to remove from pools'),
             (() => {
               const assignedIds = new Set(eventPools.flatMap(p => p.entryIds));
-              const unassignedTeams = eventEntries.filter(e => !assignedIds.has(e.id));
-              return unassignedTeams.length === 0 ? h('em', { class: 'mut' }, 'No unassigned teams') :
-              h('ul', { style: 'margin:10px 0;padding-left:20px' }, unassignedTeams.map(t =>
+              const unassignedEntries = eventEntries.filter(e => !assignedIds.has(e.id));
+              const unassignedItems = isSingles ? unassignedEntries.map(e => {
+                const player = A.players.find(p => e.playerIds && e.playerIds.includes(p.id));
+                return player ? { id: e.id, name: player.name } : null;
+              }).filter(Boolean) : unassignedEntries;
+              return unassignedItems.length === 0 ? h('em', { class: 'mut' }, 'No unassigned ' + (isSingles ? 'players' : 'teams')) :
+              h('ul', { style: 'margin:10px 0;padding-left:20px' }, unassignedItems.map(t =>
                 h('li', {
                   style: 'padding:5px;background:white;border-radius:4px;margin-bottom:5px;cursor:grab;border:1px solid var(--line)',
                   draggable: 'true',
@@ -618,58 +631,146 @@ export function eventAdmin(root) {
       )
     ),
     h('div', { class: 'card' },
-      h('h2', null, 'Team Entries (', eventTeams.length, ')'),
-      eventTeams.length === 0 ? h('p', { class: 'mut' }, 'No teams in this event') :
-      h('div', { class: 'scroll' }, h('table', { class: 'tbl' },
-        h('thead', null, h('tr', null, ['Entry ID', 'Team Name', 'Pool', 'Seed', ''].map((x) => h('th', null, x)))),
-        h('tbody', null, eventTeams.map((e) => {
-          const pool = eventPools.find(p => p.entryIds.includes(e.id));
-          return h('tr', null,
-            [e.id, e.team.name, pool ? pool.name : '-', e.seed || ''].map((c) => h('td', null, c)),
-            h('td', null, h('button', { class: 'btn sm red', onclick: async () => {
-              if (!confirm(`Remove ${e.team.name} from this event?`)) return;
-              if (await act(() => api('DELETE', `/api/entries/${e.id}`), 'Entry removed from event')) {
-                // Data refreshed by act()
-              }
-            } }, 'Remove'))
-          );
-        }))
-      ))
+      h('h2', null, isSingles ? 'Player Entries (' + eventPlayerEntries.length + ')' : 'Team Entries (' + eventTeams.length + ')'),
+      isSingles ? (
+        eventPlayerEntries.length === 0 ? h('p', { class: 'mut' }, 'No players in this event') :
+        h('div', { class: 'scroll' }, h('table', { class: 'tbl' },
+          h('thead', null, h('tr', null, ['Entry ID', 'Player Name', 'Pool', 'Seed', ''].map((x) => h('th', null, x)))),
+          h('tbody', null, eventPlayerEntries.map((e) => {
+            const pool = eventPools.find(p => p.entryIds.includes(e.id));
+            const player = A.players.find(p => e.playerIds && e.playerIds.includes(p.id));
+            return h('tr', null,
+              [e.id, player ? player.name : '-', pool ? pool.name : '-', e.seed || ''].map((c) => h('td', null, c)),
+              h('td', null, h('button', { class: 'btn sm red', onclick: async () => {
+                if (!confirm(`Remove ${player ? player.name : 'player'} from this event?`)) return;
+                if (await act(() => api('DELETE', `/api/entries/${e.id}`), 'Entry removed from event')) {
+                  // Data refreshed by act()
+                }
+              } }, 'Remove'))
+            );
+          }))
+        ))
+      ) : (
+        eventTeams.length === 0 ? h('p', { class: 'mut' }, 'No teams in this event') :
+        h('div', { class: 'scroll' }, h('table', { class: 'tbl' },
+          h('thead', null, h('tr', null, ['Entry ID', 'Team Name', 'Pool', 'Seed', ''].map((x) => h('th', null, x)))),
+          h('tbody', null, eventTeams.map((e) => {
+            const pool = eventPools.find(p => p.entryIds.includes(e.id));
+            return h('tr', null,
+              [e.id, e.team.name, pool ? pool.name : '-', e.seed || ''].map((c) => h('td', null, c)),
+              h('td', null, h('button', { class: 'btn sm red', onclick: async () => {
+                if (!confirm(`Remove ${e.team.name} from this event?`)) return;
+                if (await act(() => api('DELETE', `/api/entries/${e.id}`), 'Entry removed from event')) {
+                  // Data refreshed by act()
+                }
+              } }, 'Remove'))
+            );
+          }))
+        ))
+      )
     ),
     h('div', { class: 'card' },
-      h('h2', null, 'Add Team Entry'),
-      h('p', { class: 'mut' }, 'Add a team from the Team Master to this event'),
-      h('div', { class: 'form' },
-        field('Team', sel([['', '-'], ...A.teams.map(t => [t.id, t.name])].filter(([id]) => !eventTeams.find(e => e.teamId === id)), '')),
-        field('Seed', inp({ type: 'number', placeholder: 'Optional' })),
-        h('button', { class: 'btn', onclick: async () => {
-          const teamId = document.querySelector('select').value;
-          const seed = document.querySelector('input[type="number"]').value;
-          if (!teamId) return toast('Please select a team', true);
-
-          const team = A.teams.find(t => t.id === teamId);
-          if (!team) return toast('Team not found', true);
-
-          // Build import rows for team entry
-          const importRows = team.playerIds.map((pid, i) => ({
-            team_name: team.name,
-            player_id: pid,
-            role: i === 0 ? 'captain' : 'player',
-            seed: seed || null
-          }));
-
-          try {
-            const result = await run(() => api('POST', `/api/events/${eventId}/entries/import`, { rows: importRows, commit: true }));
-            if (result.errors > 0) {
-              toast(`Import failed: ${result.errors} errors`, true);
-            } else {
-              toast(`Added ${team.name} to event`);
-              // Data refreshed by act()
+      h('h2', null, isSingles ? 'Add Player Entry' : 'Add Team Entry'),
+      isSingles ? (
+        h('div', null,
+          h('p', { class: 'mut' }, 'Add individual players to this singles event'),
+          h('button', { class: 'btn alt', style: 'margin-bottom:10px', onclick: async () => {
+            // Auto-populate players based on event name/category
+            const category = event.name; // Event name should match category (e.g., "Under 8 Boys")
+            const matchingPlayers = A.players.filter(p => p.category === category);
+            
+            if (matchingPlayers.length === 0) {
+              return toast(`No players found with category "${category}"`, true);
             }
-          } catch (err) {
-            toast(`Failed to add team: ${err.message}`, true);
-          }
-        } }, 'Add Team')
+            
+            if (!confirm(`Add ${matchingPlayers.length} players with category "${category}" to this event?`)) return;
+            
+            try {
+              let added = 0;
+              for (const player of matchingPlayers) {
+                const existingEntry = eventPlayerEntries.find(e => e.playerIds && e.playerIds.includes(player.id));
+                if (!existingEntry) {
+                  await run(() => api('POST', `/api/events/${eventId}/entries`, {
+                    name: player.name,
+                    playerIds: [player.id],
+                    seed: null
+                  }));
+                  added++;
+                }
+              }
+              if (added > 0) {
+                toast(`Added ${added} players to event`);
+                await load();
+                rerender();
+              } else {
+                toast('All matching players already in event');
+              }
+            } catch (err) {
+              toast(`Failed to add players: ${err.message}`, true);
+            }
+          } }, `Auto-populate players (${event.name})`),
+          h('div', { class: 'form' },
+            field('Player', sel([['', '-'], ...A.players.map(p => [p.id, p.name])].filter(([id]) => !eventPlayerEntries.find(e => e.playerIds && e.playerIds.includes(id))), '')),
+            field('Seed', inp({ type: 'number', placeholder: 'Optional' })),
+            h('button', { class: 'btn', onclick: async () => {
+              const playerId = document.querySelector('select').value;
+              const seed = document.querySelector('input[type="number"]').value;
+              if (!playerId) return toast('Please select a player', true);
+
+              const player = A.players.find(p => p.id === playerId);
+              if (!player) return toast('Player not found', true);
+
+              try {
+                await run(() => api('POST', `/api/events/${eventId}/entries`, {
+                  name: player.name,
+                  playerIds: [player.id],
+                  seed: seed || null
+                }));
+                toast(`Added ${player.name} to event`);
+                await load();
+                rerender();
+              } catch (err) {
+                toast(`Failed to add player: ${err.message}`, true);
+              }
+            } }, 'Add Player')
+          )
+        )
+      ) : (
+        h('div', null,
+          h('p', { class: 'mut' }, 'Add a team from the Team Master to this event'),
+          h('div', { class: 'form' },
+            field('Team', sel([['', '-'], ...A.teams.map(t => [t.id, t.name])].filter(([id]) => !eventTeams.find(e => e.teamId === id)), '')),
+            field('Seed', inp({ type: 'number', placeholder: 'Optional' })),
+            h('button', { class: 'btn', onclick: async () => {
+              const teamId = document.querySelector('select').value;
+              const seed = document.querySelector('input[type="number"]').value;
+              if (!teamId) return toast('Please select a team', true);
+
+              const team = A.teams.find(t => t.id === teamId);
+              if (!team) return toast('Team not found', true);
+
+              // Build import rows for team entry
+              const importRows = team.playerIds.map((pid, i) => ({
+                team_name: team.name,
+                player_id: pid,
+                role: i === 0 ? 'captain' : 'player',
+                seed: seed || null
+              }));
+
+              try {
+                const result = await run(() => api('POST', `/api/events/${eventId}/entries/import`, { rows: importRows, commit: true }));
+                if (result.errors > 0) {
+                  toast(`Import failed: ${result.errors} errors`, true);
+                } else {
+                  toast(`Added ${team.name} to event`);
+                  // Data refreshed by act()
+                }
+              } catch (err) {
+                toast(`Failed to add team: ${err.message}`, true);
+              }
+            } }, 'Add Team')
+          )
+        )
       )
     ),
     h('div', { class: 'card' },
@@ -697,7 +798,7 @@ export function eventAdmin(root) {
         } }, 'Generate Fixtures')
       )
     ),
-    h('div', { class: 'card' },
+    !isSingles ? h('div', { class: 'card' },
       h('h2', null, 'Tie Template Configuration'),
       h('p', { class: 'mut' }, 'Configure the match slots for each team vs team tie'),
       h('div', { class: 'scroll' }, h('table', { class: 'tbl' },
@@ -707,6 +808,6 @@ export function eventAdmin(root) {
         )))
       )),
       h('p', { class: 'mut', style: 'margin-top:10px' }, 'Current template has ' + (event.template?.length || 0) + ' slots. Each pair of teams plays ' + (event.template?.length || 0) + ' matches.')
-    )
+    ) : null
   );
 }

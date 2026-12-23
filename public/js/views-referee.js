@@ -21,7 +21,7 @@ export function myMatches(root) {
   const ties = ev?.type === 'team' && B.stage ? P.ties.filter((t) => t.eventId === ev.id && inStage(t)) : [];
   const list = !ev ? P.matches.filter((m) => m.state !== 'Scheduled') : !B.stage ? P.matches.filter((m) => m.eventId === ev.id && m.state !== 'Scheduled') : ev.type === 'team' ? (B.tie ? P.matches.filter((m) => m.tieId === B.tie) : P.matches.filter((m) => m.eventId === ev.id && inStage(m) && m.state !== 'Scheduled')) : P.matches.filter((m) => m.eventId === ev.id && inStage(m));
   
-  // Group matches by event and pool when no event is selected
+  // Group matches by event and pool when no event is selected, or by pool when event selected but no pool
   const groupedMatches = !ev ? (() => {
     const eventGroups = new Map();
     list.forEach(m => {
@@ -41,6 +41,18 @@ export function myMatches(root) {
         pools: Array.from(poolMap.entries()).map(([poolName, matches]) => ({ poolName, matches }))
       };
     });
+  })() : !B.stage ? (() => {
+    // Event selected but no pool selected - group by pool
+    const poolMap = new Map();
+    list.forEach(m => {
+      const poolName = m.poolId ? (S.pub.pools.find(p => p.id === m.poolId)?.name || 'Unknown') : (m.stage || 'Unknown');
+      if (!poolMap.has(poolName)) poolMap.set(poolName, []);
+      poolMap.get(poolName).push(m);
+    });
+    return [{
+      evName: ev.name,
+      pools: Array.from(poolMap.entries()).map(([poolName, matches]) => ({ poolName, matches }))
+    }];
   })() : [{ matches: list }];
   
   put(root, h('h2', null, 'Browse matches'),
@@ -54,8 +66,8 @@ export function myMatches(root) {
       ),
       B.tie ? h('p', null, h('a', { href: '#/tie/' + B.tie }, 'Open tie page (create matches)')) : null
     ),
-    groupedMatches.some(g => ev ? g.matches.length : g.pools?.some(p => p.matches.length)) ? h('div', null, groupedMatches.map(g => {
-      if (!ev) {
+    groupedMatches.some(g => (ev && !B.stage) ? g.pools?.some(p => p.matches.length) : !ev ? g.pools?.some(p => p.matches.length) : g.matches.length) ? h('div', null, groupedMatches.map(g => {
+      if (!ev || (ev && !B.stage)) {
         const evKey = g.evName;
         const evExpanded = accordionState.get(evKey) !== false;
         return h('div', null,

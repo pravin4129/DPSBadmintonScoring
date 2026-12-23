@@ -510,7 +510,10 @@ export function eventAdmin(root) {
       h('p', null, `Type: ${event.type} · Status: ${event.status} · Entries: ${eventEntries.length}`)
     ),
     h('div', { class: 'card' },
-      h('h2', null, 'Pool Assignments (', eventPools.length, ')'),
+      h('div', { class: 'row sp' }, h('h2', null, 'Pool Assignments (', eventPools.length, ')'),
+        eventPools.length ? h('button', { class: 'btn alt sm', onclick: async () => {
+          if (await act(() => api('POST', `/api/events/${eventId}/pools/add`, {}), 'Pool added')) { /* refreshed by act() */ }
+        } }, '+ Add pool') : null),
       h('div', { style: 'background:#e3f2fd;padding:10px;border-radius:4px;margin-bottom:15px' },
         h('strong', null, 'How to reassign ' + (isSingles ? 'players' : 'teams') + ' (Drag & Drop):'),
         h('ol', { style: 'margin:5px 0;padding-left:20px' },
@@ -566,7 +569,22 @@ export function eventAdmin(root) {
                 }
               }
             },
-              h('h4', null, p.name, ' (', filteredPoolItems.length, ')'),
+              h('div', { class: 'row sp' }, h('h4', null, p.name, ' (', filteredPoolItems.length, ')'),
+                h('button', { class: 'btn sm red', onclick: async () => {
+                  if (!confirm(`Delete ${p.name}? Its ${isSingles ? 'players' : 'teams'} become unassigned.`)) return;
+                  if (await act(() => api('DELETE', `/api/pools/${p.id}`), `${p.name} deleted`)) { /* refreshed by act() */ }
+                } }, 'Delete pool')),
+              (() => {
+                const q = inp({ type: 'number', min: 0, max: Math.max(filteredPoolItems.length, 1), value: p.qualifiers ?? 2, style: 'width:60px' });
+                return h('div', { class: 'row', style: 'gap:8px;align-items:center;margin:6px 0' },
+                  h('span', { class: 'mut' }, 'Qualify to next round:'), q,
+                  h('button', { class: 'btn alt sm', onclick: async () => {
+                    const v = +q.value;
+                    if (!Number.isInteger(v) || v < 0) return toast('Enter a whole number (0 or more)', true);
+                    if (v > filteredPoolItems.length) return toast(`${p.name} has only ${filteredPoolItems.length} ${isSingles ? 'players' : 'teams'}`, true);
+                    if (await act(() => api('PATCH', `/api/pools/${p.id}`, { qualifiers: v }), `${p.name}: top ${v} qualify`)) { /* refreshed by act() */ }
+                  } }, 'Save'));
+              })(),
               filteredPoolItems.length === 0 ? h('em', { class: 'mut' }, 'No ' + (isSingles ? 'players' : 'teams')) :
               h('ul', { style: 'margin:10px 0;padding-left:20px' }, filteredPoolItems.map(t =>
                 h('li', {
@@ -606,7 +624,7 @@ export function eventAdmin(root) {
             }
           },
             h('h4', null, 'Unassigned ' + (isSingles ? 'Players' : 'Teams')),
-            h('p', { class: 'mut', style: 'font-size:12px' }, 'Drag ' + (isSingles ? 'players' : 'teams') + ' here to remove from pools'),
+            h('p', { class: 'mut', style: 'font-size:12px' }, (isSingles ? 'Players' : 'Teams') + ' not in any pool. Drag one into a pool box to assign it; drop a ' + (isSingles ? 'player' : 'team') + ' here to unassign it.'),
             (() => {
               const assignedIds = new Set(eventPools.flatMap(p => p.entryIds));
               const currentEntries = getPlayerEntries();
@@ -786,6 +804,25 @@ export function eventAdmin(root) {
         )))
       )),
       h('p', { class: 'mut', style: 'margin-top:10px' }, 'Current template has ' + (event.template?.length || 0) + ' slots. Each pair of teams plays ' + (event.template?.length || 0) + ' matches.')
-    ) : null
+    ) : null,
+    h('div', { class: 'card' },
+      h('h2', null, 'Knockout Bracket'),
+      h('p', { class: 'mut' }, 'Generate knockout bracket from pool qualifiers'),
+      h('div', { class: 'row' },
+        h('button', { class: 'btn', onclick: async () => {
+          if (!confirm('This will generate knockout bracket from pool standings. All pool matches must be completed. Continue?')) return;
+          if (await act(() => api('POST', `/api/events/${eventId}/bracket`), 'Bracket generated successfully')) {
+            // Data refreshed by act()
+          }
+        } }, 'Generate Bracket'),
+        h('button', { class: 'btn alt', onclick: async () => {
+          if (!confirm('Publish bracket to make it visible to everyone?')) return;
+          if (await act(() => api('POST', `/api/events/${eventId}/bracket/publish`), 'Bracket published')) {
+            // Data refreshed by act()
+          }
+        } }, 'Publish Bracket')
+      ),
+      event.bracketPublished ? h('p', { class: 'mut', style: 'margin-top:10px' }, 'Bracket is published and visible to all.') : h('p', { class: 'mut', style: 'margin-top:10px' }, 'Bracket is draft - only visible to organisers.')
+    )
   );
 }

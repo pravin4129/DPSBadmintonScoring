@@ -55,7 +55,7 @@ export function myMatches(root) {
         const evExpanded = accordionState.get(evKey) !== false;
         return h('div', null,
           h('h3', { style: 'margin-top: 20px; cursor: pointer; display: flex; align-items: center; gap: 8px' }, 
-            h('span', { style: 'font-size: 18px; transition: 'transform 0.2s', transform: evExpanded ? 'rotate(90deg)' : 'rotate(-90deg)' }, '▾'),
+            h('span', { style: 'font-size: 18px; transition: transform 0.2s; transform: ' + (evExpanded ? 'rotate(90deg)' : 'rotate(-90deg)') }, '▾'),
             h('span', null, g.evName + ' (' + g.pools.reduce((sum, p) => sum + p.matches.length, 0) + ')'),
             { onclick: () => { accordionState.set(evKey, !evExpanded); rerender(); } }
           ),
@@ -64,7 +64,7 @@ export function myMatches(root) {
             const poolExpanded = accordionState.get(poolKey) !== false;
             return h('div', null,
               h('h4', { style: 'margin-left: 12px; margin-top: 12px; cursor: pointer; display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--mut)' },
-                h('span', { style: 'font-size: 14px; transition: 'transform 0.2s', transform: poolExpanded ? 'rotate(90deg)' : 'rotate(-90deg)' }, '▾'),
+                h('span', { style: 'font-size: 14px; transition: transform 0.2s; transform: ' + (poolExpanded ? 'rotate(90deg)' : 'rotate(-90deg)') }, '▾'),
                 h('span', null, p.poolName + ' (' + p.matches.length + ')'),
                 { onclick: () => { accordionState.set(poolKey, !poolExpanded); rerender(); } }
               ),

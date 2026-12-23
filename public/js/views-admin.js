@@ -676,14 +676,37 @@ export function eventAdmin(root) {
           h('p', { class: 'mut' }, 'Add individual players to this singles event'),
           h('button', { class: 'btn alt', style: 'margin-bottom:10px', onclick: async () => {
             // Auto-populate players based on event name/category
-            const category = event.name; // Event name should match category (e.g., "Under 8 Boys")
-            const matchingPlayers = A.players.filter(p => p.category === category);
+            // Use partial matching: "Under 8" matches "Under 8 Boys"
+            const eventName = event.name;
+            const matchingPlayers = A.players.filter(p => {
+              if (!p.category) return false;
+              // Check if event name is a substring of category or vice versa
+              return p.category.includes(eventName) || eventName.includes(p.category);
+            });
             
             if (matchingPlayers.length === 0) {
-              return toast(`No players found with category "${category}"`, true);
+              // Try to extract age/gender from event name and match separately
+              const isBoys = eventName.toLowerCase().includes('boy');
+              const isGirls = eventName.toLowerCase().includes('girl');
+              const ageMatch = eventName.match(/\d+/);
+              
+              let filtered = A.players.filter(p => {
+                if (!p.category) return false;
+                const categoryLower = p.category.toLowerCase();
+                const matchesGender = (isBoys && categoryLower.includes('boy')) || (isGirls && categoryLower.includes('girl'));
+                const matchesAge = ageMatch && categoryLower.includes(ageMatch[0]);
+                return matchesGender || matchesAge;
+              });
+              
+              if (filtered.length > 0) {
+                if (!confirm(`Found ${filtered.length} players with matching age/gender. Add them?`)) return;
+                matchingPlayers.push(...filtered);
+              } else {
+                return toast(`No players found matching "${eventName}". Available categories: ${[...new Set(A.players.map(p => p.category).filter(Boolean))].join(', ')}`, true);
+              }
             }
             
-            if (!confirm(`Add ${matchingPlayers.length} players with category "${category}" to this event?`)) return;
+            if (!confirm(`Add ${matchingPlayers.length} players to this event?`)) return;
             
             try {
               let added = 0;

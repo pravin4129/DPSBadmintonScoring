@@ -5,6 +5,10 @@ import { fileURLToPath } from 'url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, '..', 'data');
 
+// Configurable reference date for age calculation (format: YYYY-MM-DD)
+// Default: January 1, 2027
+const REFERENCE_DATE = process.env.REFERENCE_DATE || '2027-01-01';
+
 // Define age categories (under X means age < X)
 const AGE_CATEGORIES = [
   { maxAge: 8, label: 'Under 8' },
@@ -18,10 +22,11 @@ const AGE_CATEGORIES = [
 function calculateAge(dob) {
   if (!dob) return null;
   const birthDate = new Date(dob);
-  const today = new Date();
-  let age = today.getFullYear() - birthDate.getFullYear();
-  const monthDiff = today.getMonth() - birthDate.getMonth();
-  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
+  const referenceDate = new Date(REFERENCE_DATE);
+  
+  let age = referenceDate.getFullYear() - birthDate.getFullYear();
+  const monthDiff = referenceDate.getMonth() - birthDate.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && referenceDate.getDate() < birthDate.getDate())) {
     age--;
   }
   return age;
@@ -43,6 +48,7 @@ function getCategory(age, gender) {
 const playersFile = path.join(DATA_DIR, 'players.json');
 const playersData = JSON.parse(fs.readFileSync(playersFile, 'utf8'));
 
+console.log(`Reference date for age calculation: ${REFERENCE_DATE}`);
 console.log(`Total players: ${playersData.items.length}`);
 
 let updated = 0;

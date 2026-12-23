@@ -638,6 +638,7 @@ route('POST', '/api/events/:id/bracket', (c) => {
   tx(['matches', 'ties', 'events'], () => buildBracket(ev, c.b.perPool != null && c.b.perPool !== '' ? +c.b.perPool : null, +c.b.extra || 0));
 });
 route('POST', '/api/events/:id/bracket/publish', (c) => { role(c, 'organiser'); const ev = must('events', c.p.id, 'Event'); tx(['events'], () => { ev.bracketPublished = true; }); });
+route('POST', '/api/events/:id/bracket/unpublish', (c) => { role(c, 'organiser'); const ev = must('events', c.p.id, 'Event'); tx(['events'], () => { ev.bracketPublished = false; }); });
 route('PATCH', '/api/schedule/:kind/:id', (c) => {
   role(c, 'organiser'); const kind = c.p.kind, node = must(kind === 'tie' ? 'ties' : 'matches', c.p.id, kind);
   const b = c.b; let warnings = [];

@@ -879,7 +879,12 @@ export function eventAdmin(root) {
             // Data refreshed by act()
           }
         } }, 'Generate Bracket'),
-        h('button', { class: 'btn alt', onclick: async () => {
+        event.bracketPublished ? h('button', { class: 'btn red', onclick: async () => {
+          if (!confirm('Unpublish bracket? This will hide it from everyone and unlock pool matches for editing. Continue?')) return;
+          if (await act(() => api('POST', `/api/events/${eventId}/bracket/unpublish`), 'Bracket unpublished')) {
+            // Data refreshed by act()
+          }
+        } }, 'Unpublish Bracket') : h('button', { class: 'btn alt', onclick: async () => {
           if (!confirm('Publish bracket to make it visible to everyone?')) return;
           if (await act(() => api('POST', `/api/events/${eventId}/bracket/publish`), 'Bracket published')) {
             // Data refreshed by act()

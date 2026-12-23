@@ -444,70 +444,78 @@ function calculateResults(entries, ties, matches, event) {
     return b.wins - a.wins;
   }).map(p => ({ ...p, achievements: Array.from(p.achievements) }));
   
-  const teamsEl = h('div', { class: 'card' }, h('h2', null, 'Team Results'),
+  const teamsEl = h('div', null,
+    h('h2', null, 'Team Results'),
     h('p', { class: 'mut' }, 'Ranking formula: 70% win percentage + 30% total wins (normalized). Tie-breaker: more wins'),
-    h('table', null,
-      h('thead', null,
-        h('tr', null,
-          h('th', null, 'Rank'),
-          h('th', null, 'Team'),
-          h('th', null, 'Matches'),
-          h('th', null, 'Wins'),
-          h('th', null, 'Losses'),
-          h('th', null, 'Win %'),
-          h('th', null, 'Score'),
-          h('th', null, 'Achievements')
-        )
-      ),
-      h('tbody', null,
-        sortedTeams.map((t, index) => {
-          const winPercent = t.matches > 0 ? ((t.wins / t.matches) * 100).toFixed(1) : 0;
-          const score = calcScore(t.wins, t.matches).toFixed(3);
-          return h('tr', null,
-            h('td', null, h('strong', null, index + 1)),
-            h('td', null, link('#/entry/' + entries.find(e => e.name === t.name)?.id, t.name)),
-            h('td', null, t.matches),
-            h('td', null, t.wins),
-            h('td', null, t.losses),
-            h('td', null, winPercent + '%'),
-            h('td', null, score),
-            h('td', null, t.achievements.length > 0 ? h('div', null, t.achievements.map(a => h('span', { class: 'badge' + getBadgeClass(a) }, a))) : '-')
-          );
-        })
-      )
-    )
+    h('div', { class: 'grid' }, sortedTeams.map((t, index) => {
+      const winPercent = t.matches > 0 ? ((t.wins / t.matches) * 100).toFixed(1) : 0;
+      const score = calcScore(t.wins, t.matches).toFixed(3);
+      const rank = index + 1;
+      const entry = entries.find(e => e.name === t.name);
+      const rankColor = rank === 1 ? 'gold' : rank === 2 ? 'silver' : rank === 3 ? '#cd7f32' : '#666';
+      return h('div', { class: 'card' },
+        h('div', { style: 'display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px' },
+          h('div', { style: 'display: flex; align-items: center; gap: 10px' },
+            h('span', { style: 'font-size: 24px; font-weight: bold; color: ' + rankColor + '; min-width: 30px' }, '#' + rank),
+            link('#/entry/' + entry?.id, h('b', null, t.name))
+          )
+        ),
+        h('div', { style: 'display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 12px' },
+          h('div', { style: 'text-align: center; padding: 8px; background: var(--line); border-radius: 8px' },
+            h('div', { class: 'mut', style: 'font-size: 12px' }, 'Matches'),
+            h('b', { style: 'font-size: 18px' }, t.matches)
+          ),
+          h('div', { style: 'text-align: center; padding: 8px; background: var(--line); border-radius: 8px' },
+            h('div', { class: 'mut', style: 'font-size: 12px' }, 'Wins'),
+            h('b', { style: 'font-size: 18px; color: #2e7d32' }, t.wins)
+          ),
+          h('div', { style: 'text-align: center; padding: 8px; background: var(--line); border-radius: 8px' },
+            h('div', { class: 'mut', style: 'font-size: 12px' }, 'Losses'),
+            h('b', { style: 'font-size: 18px; color: #c62828' }, t.losses)
+          ),
+          h('div', { style: 'text-align: center; padding: 8px; background: var(--line); border-radius: 8px' },
+            h('div', { class: 'mut', style: 'font-size: 12px' }, 'Win %'),
+            h('b', { style: 'font-size: 18px' }, winPercent + '%')
+          )
+        ),
+        t.achievements.length > 0 ? h('div', { style: 'margin-top: 8px' }, t.achievements.map(a => h('span', { class: 'badge' + getBadgeClass(a) }, a))) : null
+      );
+    }))
   );
   
-  const playersEl = h('div', { class: 'card' }, h('h2', null, 'Player Results'),
+  const playersEl = h('div', null,
+    h('h2', { style: 'margin-top: 30px' }, 'Player Results'),
     h('p', { class: 'mut' }, 'Ranking formula: 70% win percentage + 30% total wins (normalized). Tie-breaker: more wins'),
-    h('table', null,
-      h('thead', null,
-        h('tr', null,
-          h('th', null, 'Rank'),
-          h('th', null, 'Player'),
-          h('th', null, 'Matches'),
-          h('th', null, 'Wins'),
-          h('th', null, 'Win %'),
-          h('th', null, 'Score'),
-          h('th', null, 'Achievements')
-        )
-      ),
-      h('tbody', null,
-        sortedPlayers.map((p, index) => {
-          const winPercent = p.matches > 0 ? ((p.wins / p.matches) * 100).toFixed(1) : 0;
-          const score = calcScore(p.wins, p.matches).toFixed(3);
-          return h('tr', null,
-            h('td', null, h('strong', null, index + 1)),
-            h('td', null, link('#/player/' + S.pub.players.find(pl => pl.name === p.name)?.id, p.name)),
-            h('td', null, p.matches),
-            h('td', null, p.wins),
-            h('td', null, winPercent + '%'),
-            h('td', null, score),
-            h('td', null, p.achievements.length > 0 ? h('div', null, p.achievements.map(a => h('span', { class: 'badge' + getBadgeClass(a) }, a))) : '-')
-          );
-        })
-      )
-    )
+    h('div', { class: 'grid' }, sortedPlayers.map((p, index) => {
+      const winPercent = p.matches > 0 ? ((p.wins / p.matches) * 100).toFixed(1) : 0;
+      const score = calcScore(p.wins, p.matches).toFixed(3);
+      const rank = index + 1;
+      const player = S.pub.players.find(pl => pl.name === p.name);
+      const rankColor = rank === 1 ? 'gold' : rank === 2 ? 'silver' : rank === 3 ? '#cd7f32' : '#666';
+      return h('div', { class: 'card' },
+        h('div', { style: 'display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px' },
+          h('div', { style: 'display: flex; align-items: center; gap: 10px' },
+            h('span', { style: 'font-size: 24px; font-weight: bold; color: ' + rankColor + '; min-width: 30px' }, '#' + rank),
+            link('#/player/' + player?.id, h('div', null, h('b', null, p.name), player?.club ? h('div', { class: 'mut', style: 'font-size: 12px' }, player.club) : null))
+          )
+        ),
+        h('div', { style: 'display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px' },
+          h('div', { style: 'text-align: center; padding: 8px; background: var(--line); border-radius: 8px' },
+            h('div', { class: 'mut', style: 'font-size: 12px' }, 'Matches'),
+            h('b', { style: 'font-size: 18px' }, p.matches)
+          ),
+          h('div', { style: 'text-align: center; padding: 8px; background: var(--line); border-radius: 8px' },
+            h('div', { class: 'mut', style: 'font-size: 12px' }, 'Wins'),
+            h('b', { style: 'font-size: 18px; color: #2e7d32' }, p.wins)
+          ),
+          h('div', { style: 'text-align: center; padding: 8px; background: var(--line); border-radius: 8px' },
+            h('div', { class: 'mut', style: 'font-size: 12px' }, 'Win %'),
+            h('b', { style: 'font-size: 18px' }, winPercent + '%')
+          )
+        ),
+        p.achievements.length > 0 ? h('div', { style: 'margin-top: 8px' }, p.achievements.map(a => h('span', { class: 'badge' + getBadgeClass(a) }, a))) : null
+      );
+    }))
   );
   
   return { teamsEl, playersEl };

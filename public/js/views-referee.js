@@ -5,6 +5,7 @@ import { matchCard, tieCard } from './views-public.js';
 
 const rerender = () => window.dispatchEvent(new Event('rerender'));
 const B = { event: '', stage: '', tie: '' };
+const accordionState = new Map();
 
 export function myMatches(root) {
   const u = session.user, P = S.pub;
@@ -50,12 +51,26 @@ export function myMatches(root) {
     ),
     groupedMatches.some(g => ev ? g.matches.length : g.pools?.some(p => p.matches.length)) ? h('div', null, groupedMatches.map(g => {
       if (!ev) {
+        const evKey = g.evName;
+        const evExpanded = accordionState.get(evKey) !== false;
         return h('div', null,
-          h('h3', { style: 'margin-top: 20px' }, g.evName),
-          ...g.pools.map(p => h('div', null,
-            h('h4', { style: 'margin-left: 12px; margin-top: 12px; font-weight: 600; color: var(--mut)' }, p.poolName),
-            h('div', { class: 'grid' }, p.matches.map(withBtn))
-          ))
+          h('h3', { style: 'margin-top: 20px; cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px' }, 
+            h('span', { style: 'font-size: 18px; transition: 'transform 0.2s', transform: evExpanded ? 'rotate(90deg)' : 'rotate(-90deg)' }, '▾'),
+            h('span', null, g.evName + ' (' + g.pools.reduce((sum, p) => sum + p.matches.length, 0) + ')'),
+            { onclick: () => { accordionState.set(evKey, !evExpanded); rerender(); } }
+          ),
+          evExpanded ? ...g.pools.map(p => {
+            const poolKey = evKey + '||' + p.poolName;
+            const poolExpanded = accordionState.get(poolKey) !== false;
+            return h('div', null,
+              h('h4', { style: 'margin-left: 12px; margin-top: 12px; cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '8px', font-weight: 600; color: var(--mut)' },
+                h('span', { style: 'font-size: 14px; transition: 'transform 0.2s', transform: poolExpanded ? 'rotate(90deg)' : 'rotate(-90deg)' }, '▾'),
+                h('span', null, p.poolName + ' (' + p.matches.length + ')'),
+                { onclick: () => { accordionState.set(poolKey, !poolExpanded); rerender(); } }
+              ),
+              poolExpanded ? h('div', { class: 'grid' }, p.matches.map(withBtn)) : null
+            );
+          }) : null
         );
       }
       return h('div', { class: 'grid' }, g.matches.map(withBtn));

@@ -10,7 +10,8 @@ export function myMatches(root) {
   const u = session.user, P = S.pub;
   const mine = P.matches.filter((m) => m.scorerId === u.id && ['In progress', 'Suspended', 'Completed', 'Confirmed'].includes(m.state));
   const tiesMine = P.ties.filter((t) => t.refereeId === u.id && t.state !== 'Completed' && t.entryAId && t.entryBId);
-  const withBtn = (m) => h('div', null, matchCard(m), ['Ready', 'In progress', 'Suspended', 'Completed', 'Confirmed'].includes(m.state) ? h('a', { class: 'btn sm' + (m.state === 'Confirmed' ? ' red' : ''), href: '#/score/' + m.id }, m.state === 'Ready' ? 'Open / start' : m.state === 'Confirmed' ? 'Restart match' : 'Continue') : null);
+  const quick = (m) => ['Ready', 'In progress', 'Suspended', 'Completed'].includes(m.state) && !m.tieId ? h('button', { class: 'btn sm alt', style: 'margin-left:6px', title: 'Testing shortcut: generate a random score, save and confirm the result', onclick: async () => { if (confirm(`Generate a RANDOM result for ${m.label} and confirm it? (testing only)`) && await run(() => api('POST', `/api/matches/${m.id}/quick-result`, {}), 'Random result saved and confirmed')) { await load(); rerender(); } } }, '⚡ Random result & confirm') : null;
+  const withBtn = (m) => h('div', null, matchCard(m), ['Ready', 'In progress', 'Suspended', 'Completed', 'Confirmed'].includes(m.state) ? h('a', { class: 'btn sm' + (m.state === 'Confirmed' ? ' red' : ''), href: '#/score/' + m.id }, m.state === 'Ready' ? 'Open / start' : m.state === 'Confirmed' ? 'Restart match' : 'Continue') : null, quick(m));
   put(root, h('h1', null, 'My matches'));
 
   // Event -> Pool or stage -> Team tie -> Match

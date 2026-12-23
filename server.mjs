@@ -686,6 +686,28 @@ route('POST', '/api/matches/:id/start', (c) => {
     m.live = E.liveSummary(E.replay(m.rules, m.setup, [])); writeRallies(m, []); audit(c.u, 'match', m.id, null, 'started'); return m;
   });
 });
+route('POST', '/api/matches/:id/quick-result', (c) => {
+  role(c, 'referee', 'organiser'); const m = getMatch(c.p.id), ev = by('events', m.eventId);
+  if (m.stage === 'POOL' && ev.bracketPublished && !c.b.reason) throw bad('Pool matches are locked once the bracket is published');
+  if (!['Ready', 'In progress', 'Suspended', 'Completed'].includes(m.state)) throw bad(`Cannot generate a result (${m.state})`);
+  if (m.state !== 'Ready' && !isScorer(c, m)) throw forbid();
+  if (m.state === 'Ready' && !T().allowMultiScoring && db.matches.some((x) => x.scorerId === c.u.id && ['In progress', 'Suspended', 'Completed'].includes(x.state))) throw new HttpError(409, 'Finish or hand over your current match first');
+  const out = tx(['matches', 'ties', 'events', 'auditLog'], () => {
+    if (m.state === 'Ready') {
+      m.rules = rulesFor(m);
+      m.setup = { firstServer: 'A', srvIdx: 0, rcvIdx: 0, endsA: 'left', tossWinner: 'A', doubles: m.sideA.playerIds.length > 1 };
+      m.scorerId = c.u.id; m.scorerName = c.u.name; m.refereeId = m.refereeId || c.u.id; m.startedAt = now();
+    }
+    const p = 0.35 + Math.random() * 0.3, rallies = []; let r = E.replay(m.rules, m.setup, rallies), t = Date.now();
+    while (!r.over && rallies.length < 400) { rallies.push({ s: Math.random() < p ? 'A' : 'B', t: (t += 15000) }); r = E.replay(m.rules, m.setup, rallies); }
+    if (!r.over) throw bad('Could not generate a finished match');
+    m.live = E.liveSummary(r); m.state = 'Completed'; m.result = null; writeRallies(m, rallies.slice(0, r.used));
+    confirmMatch(m); audit(c.u, 'match', m.id, null, 'random result generated and confirmed (testing)');
+    return m;
+  });
+  broadcast({ t: 'all' });
+  return out;
+});
 route('PUT', '/api/matches/:id/rallies', (c) => {
   role(c, 'referee', 'organiser'); const m = getMatch(c.p.id), org = isOrg(c);
   if (!m.setup) throw bad('Match not started');

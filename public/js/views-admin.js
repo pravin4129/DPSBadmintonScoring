@@ -10,7 +10,7 @@ const opts = (list, cur) => list.map(([v, t]) => h('option', { value: v, selecte
 const sel = (list, cur, o = {}) => h('select', o, opts(list, cur));
 
 const TEMPLATES = {
-  players: 'player_id,name,gender,category,date_of_birth,flat,phone,email,club\nP001,Aarav Kumar,M,Men,1995-04-12,A044,,,DPS\nP002,Anaya Sharma,F,Women,1996-08-30,B026,,,DPS',
+  players: 'player_id,name,gender,category,date_of_birth,flat,phone,email,club\nP001,Aarav Kumar,M,Men,1995-04-12,A044,,,DPS\nP002,Anaya Sharma,F,Women,1996-08-30,B026,,,DPS\nP003,Riyaan Khatai,M,Under 10 Boys,2016-12-15,A001,,,DPS\nP004,Tanishi Pal,F,Under 10 Girls,2016-03-20,A002,,,DPS',
   singles: 'player_id,seed\nP001,1\nP002,',
   doubles: 'player1_id,player2_id,pair_name,seed\nP001,P003,Aarav & Dev,1',
   mixed: 'male_player_id,female_player_id,pair_name,seed\nP001,P002,Aarav & Anaya,1',
@@ -153,7 +153,7 @@ export function players(root) {
   if (!A) return put(root, h('p', null, 'Loading admin data...'));
   const fill = (p) => { f.id.value = p.id; f.name.value = p.name; f.gender.value = p.gender; f.category.value = p.category || ''; f.dob.value = p.dob || ''; f.flat.value = p.flat || ''; f.phone.value = p.phone || ''; f.email.value = p.email || ''; f.club.value = p.club || ''; window.scrollTo(0, 0); };
   put(root, h('h1', null, 'Player master'), h('div', { class: 'card' }, h('h2', null, 'Add or edit a player'), h('div', { class: 'form' },
-    field('Player ID', (f.id = inp())), field('Name', (f.name = inp())), field('Gender', (f.gender = sel([['M', 'Male'], ['F', 'Female']], 'M'))), field('Category', (f.category = sel([['', '-'], ['Men', 'Men'], ['Women', 'Women'], ['Boys', 'Boys'], ['Girls', 'Girls']], ''))), field('Date of birth', (f.dob = inp({ type: 'date' }))), field('Flat', (f.flat = inp())), field('Phone', (f.phone = inp())), field('Email', (f.email = inp())), field('Club', (f.club = inp())),
+    field('Player ID', (f.id = inp())), field('Name', (f.name = inp())), field('Gender', (f.gender = sel([['M', 'Male'], ['F', 'Female']], 'M'))), field('Category', (f.category = sel([['', '-'], ['Men', 'Men'], ['Women', 'Women'], ['Boys', 'Boys'], ['Girls', 'Girls'], ['Under 8 Boys', 'Under 8 Boys'], ['Under 8 Girls', 'Under 8 Girls'], ['Under 10 Boys', 'Under 10 Boys'], ['Under 10 Girls', 'Under 10 Girls'], ['Under 12 Boys', 'Under 12 Boys'], ['Under 12 Girls', 'Under 12 Girls'], ['Under 14 Boys', 'Under 14 Boys'], ['Under 14 Girls', 'Under 14 Girls'], ['Under 16 Boys', 'Under 16 Boys'], ['Under 16 Girls', 'Under 16 Girls'], ['Under 18 Boys', 'Under 18 Boys'], ['Under 18 Girls', 'Under 18 Girls']], ''))), field('Date of birth', (f.dob = inp({ type: 'date' }))), field('Flat', (f.flat = inp())), field('Phone', (f.phone = inp())), field('Email', (f.email = inp())), field('Club', (f.club = inp())),
     h('button', { class: 'btn', onclick: async () => { const r = await run(() => api('POST', '/api/players/import', { commit: true, rows: [{ player_id: f.id.value, name: f.name.value, gender: f.gender.value, category: f.category.value, date_of_birth: f.dob.value, flat: f.flat.value, phone: f.phone.value, email: f.email.value, club: f.club.value }] }).then((x) => { if (x.errors) throw new Error(x.rows[0].errors.join('; ')); })); if (r) { toast('Saved'); await load(); rerender(); } } }, 'Save player'))),
   h('div', { class: 'card' }, h('h2', null, 'Upload players (CSV)'), uploader('players', '/api/players/import')),
   h('h2', null, `Players (${A.players.length})`), h('div', { class: 'scroll' }, h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['ID', 'Name', 'Gender', 'Category', 'Date of birth', 'Flat', 'Phone', 'Club', ''].map((x) => h('th', null, x)))),
@@ -242,11 +242,11 @@ export function teams(root) {
     if (!playerIds.length) return toast('Add at least one player', true);
     if (captainId && !playerIds.includes(captainId)) return toast('Captain must be in the player list', true);
 
-    // Validate all players are Men or Women category
+    // Validate all players have valid category
     for (const pid of playerIds) {
       const player = playerMap.get(pid);
-      if (!player || (player.category !== 'Men' && player.category !== 'Women')) {
-        return toast('Only Men and Women category players can be added to teams', true);
+      if (!player || !player.category) {
+        return toast('All players must have a valid category', true);
       }
     }
 
@@ -337,7 +337,6 @@ export function teams(root) {
           const playersInOtherTeams = getPlayersInOtherTeams(t.id);
           const availablePlayers = A.players.filter(p =>
             !state.editPlayers.has(p.id) &&
-            (p.category === 'Men' || p.category === 'Women') &&
             !playersInOtherTeams.has(p.id)
           );
           const teamPlayers = Array.from(state.editPlayers).map(pid => playerMap.get(pid)).filter(Boolean);
@@ -347,7 +346,7 @@ export function teams(root) {
             h('div', { class: 'row', style: 'gap:20px;margin-top:10px' },
               h('div', { style: 'flex:1' },
                 h('h4', null, 'Available Players (', availablePlayers.length, ')'),
-                availablePlayers.length === 0 ? h('p', { class: 'mut' }, 'No available players (only Men & Women category players not in other teams can be added)') :
+                availablePlayers.length === 0 ? h('p', { class: 'mut' }, 'No available players (players not in other teams can be added)') :
                 h('div', { class: 'scroll', style: 'max-height:300px;border:1px solid var(--line);padding:10px' },
                   availablePlayers.map((p) => h('div', {
                     style: 'padding:8px;border-bottom:1px solid var(--line);cursor:pointer;' + (state.selectedPlayer === p.id ? 'background:#e3f2fd;' : ''),
@@ -434,7 +433,7 @@ export function teams(root) {
             h('div', { class: 'row', style: 'gap:20px;margin-top:10px' },
               h('div', { style: 'flex:1' },
                 h('h4', null, 'Available Players (', availablePlayers.length, ')'),
-                availablePlayers.length === 0 ? h('p', { class: 'mut' }, 'No available players (only Men & Women category players not in other teams can be added)') :
+                availablePlayers.length === 0 ? h('p', { class: 'mut' }, 'No available players (players not in other teams can be added)') :
                 h('div', { class: 'scroll', style: 'max-height:300px;border:1px solid var(--line);padding:10px' },
                   availablePlayers.map((p) => h('div', {
                     style: 'padding:8px;border-bottom:1px solid var(--line);cursor:pointer;' + (state.selectedPlayer === p.id ? 'background:#e3f2fd;' : ''),

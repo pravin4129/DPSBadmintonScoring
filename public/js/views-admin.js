@@ -821,6 +821,63 @@ export function eventAdmin(root) {
           }
         } }, 'Save Configuration')
       ),
+      (event.bracketConfig || {}).type === 'manual' ? (
+        h('div', { style: 'margin-top:20px;padding:15px;background:#f5f5f5;border-radius:4px' },
+          h('h3', null, 'Manual Matchups'),
+          h('p', { class: 'mut' }, 'Define which pool positions play against each other'),
+          (() => {
+            const pools = S.pub.pools.filter((p) => p.eventId === eventId);
+            const config = event.bracketConfig || {};
+            const matchups = config.matchups || [];
+            
+            // Get all qualifiers from pool standings
+            const qualifiers = [];
+            pools.forEach((pool) => {
+              const q = pool.qualifiers || 2;
+              for (let i = 0; i < q; i++) {
+                qualifiers.push({ pool: pool.name, position: i + 1, label: pool.name + (i + 1) });
+              }
+            });
+            
+            return h('div', { class: 'form' },
+              h('div', { style: 'margin-bottom:15px' },
+                h('label', null, 'Add Matchup'),
+                h('div', { class: 'row', style: 'gap:10px' },
+                  field('Side A', sel([['', '-'], ...qualifiers.map(q => [q.label, q.label])], '')),
+                  field('Side B', sel([['', '-'], ...qualifiers.map(q => [q.label, q.label])], '')),
+                  h('button', { class: 'btn', onclick: async () => {
+                    const sideA = document.querySelector('select:nth-of-type(3)').value;
+                    const sideB = document.querySelector('select:nth-of-type(4)').value;
+                    if (!sideA || !sideB) return toast('Select both sides', true);
+                    if (sideA === sideB) return toast('Cannot play against yourself', true);
+                    const newMatchups = [...matchups, { sideA, sideB }];
+                    const config = { ...(event.bracketConfig || {}), matchups: newMatchups };
+                    if (await act(() => api('PATCH', `/api/events/${eventId}`, { bracketConfig: config }), 'Matchup added')) {
+                      // Data refreshed by act()
+                    }
+                  } }, 'Add')
+                )
+              ),
+              matchups.length > 0 ? (
+                h('div', { class: 'scroll' }, h('table', { class: 'tbl' },
+                  h('thead', null, h('tr', null, ['Match', 'Side A', 'Side B', ''].map((x) => h('th', null, x)))),
+                  h('tbody', null, matchups.map((m, i) => h('tr', null,
+                    [i + 1, m.sideA, m.sideB].map((c) => h('td', null, c)),
+                    h('td', null, h('button', { class: 'btn sm red', onclick: async () => {
+                      if (!confirm('Remove this matchup?')) return;
+                      const newMatchups = matchups.filter((_, idx) => idx !== i);
+                      const config = { ...(event.bracketConfig || {}), matchups: newMatchups };
+                      if (await act(() => api('PATCH', `/api/events/${eventId}`, { bracketConfig: config }), 'Matchup removed')) {
+                        // Data refreshed by act()
+                      }
+                    } }, 'Remove'))
+                  )))
+                ))
+              ) : h('p', { class: 'mut' }, 'No matchups defined yet')
+            );
+          })()
+        )
+      ) : null,
       h('div', { class: 'row' },
         h('button', { class: 'btn', onclick: async () => {
           if (!confirm('This will generate knockout bracket from pool standings. All pool matches must be completed. Continue?')) return;

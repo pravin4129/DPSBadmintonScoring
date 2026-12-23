@@ -290,6 +290,70 @@ function buildBracket(ev, perPool, extra) {
   const pending = nodesOf(ev).filter((n) => n.stage === 'POOL' && !['Confirmed', 'Not played', 'Completed'].includes(n.state));
   if (!pools.length || !nodesOf(ev).some((n) => n.stage === 'POOL')) throw bad('Generate pool fixtures first');
   if (pending.length) throw bad(`${pending.length} pool ${ev.type === 'team' ? 'tie(s)' : 'match(es)'} not finished yet`);
+  
+  // Manual mode: use configured matchups
+  if (ev.bracketConfig?.type === 'manual' && ev.bracketConfig?.matchups?.length > 0) {
+    const tables = pools.map((p) => ({ pool: p, rows: E.standings(p.entryIds, E.poolUnits(ev, p.id, db.matches, db.ties), { team: ev.type === 'team', order: ev.rankOrder, lots: p.lots }) }));
+    const poolMap = new Map(pools.map((p) => [p.name, { pool: p, rows: tables.find((t) => t.pool.id === p.id)?.rows || [] }]));
+    
+    const seeds = [];
+    ev.bracketConfig.matchups.forEach((m) => {
+      const parseLabel = (label) => {
+        const match = label.match(/^([A-Z]+)(\d+)$/i);
+        if (!match) return null;
+        const [, poolName, pos] = match;
+        const poolData = poolMap.get(poolName);
+        if (!poolData) return null;
+        const idx = parseInt(pos, 10) - 1;
+        if (idx < 0 || idx >= poolData.rows.length) return null;
+        return { entryId: poolData.rows[idx].id, poolId: poolData.pool.id };
+      };
+      const a = parseLabel(m.sideA);
+      const b = parseLabel(m.sideB);
+      if (a && b) seeds.push({ a: a.entryId, b: b.entryId });
+    });
+    
+    const n = seeds.length;
+    if (n < 2) throw bad('At least 2 valid matchups are needed');
+    if (n > 16) throw bad('At most 16 matchups are supported');
+    
+    db.matches = db.matches.filter((m) => !(m.eventId === ev.id && m.stage !== 'POOL'));
+    db.ties = db.ties.filter((t) => !(t.eventId === ev.id && t.stage !== 'POOL'));
+    
+    const startRound = ev.bracketConfig?.startRound || 'QF';
+    const roundCount = startRound === 'QF' ? 4 : startRound === 'SF' ? 2 : 1;
+    
+    let size = 2; while (size < n) size *= 2;
+    const slots = E.seedOrder(size).map((s) => seeds[s - 1] || null);
+    
+    let prev = null, count = size / 2, round = 0;
+    while (count >= 1) {
+      const stage = E.stageName(count), cur = [];
+      for (let i = 0; i < count; i++) {
+        const label = stage === 'F' ? 'F' : stage + (i + 1);
+        if (round === 0) {
+          const slot = slots[i];
+          if (slot && slot.a && slot.b) {
+            cur.push(mkNode(ev, { stage, label, round: 1, a: slot.a, b: slot.b }));
+          } else {
+            cur.push(null);
+          }
+        } else {
+          const node = mkNode(ev, { stage, label, round: round + 1 }); cur.push(node);
+          [0, 1].forEach((j) => {
+            const child = prev[2 * i + j], side = j ? 'B' : 'A';
+            if (child) { child.feeds = { kind: ev.type === 'team' ? 'tie' : 'match', id: node.id, side }; node['ph' + side] = `Winner of ${child.label}`; if (ev.type !== 'team') node['side' + side].placeholder = node['ph' + side]; else db.matches.filter((m) => m.tieId === node.id).forEach((m) => { m['side' + side].placeholder = node['ph' + side]; }); }
+            else { const s = slots[2 * (2 * i + j)] || slots[2 * (2 * i + j) + 1]; placeEntry(node, side, s.entryId); }
+          });
+        }
+      }
+      prev = cur; count /= 2; round++;
+    }
+    ev.bracketPublished = false;
+    return;
+  }
+  
+  // Automatic mode (existing logic)
   const tables = pools.map((p) => ({ pool: p, rows: E.standings(p.entryIds, E.poolUnits(ev, p.id, db.matches, db.ties), { team: ev.type === 'team', order: ev.rankOrder, lots: p.lots }) }));
   const seeds = [];
   const q = (p) => (perPool != null ? perPool : p.qualifiers ?? 2), maxQ = Math.max(...tables.map((t) => q(t.pool)));

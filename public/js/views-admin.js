@@ -634,7 +634,7 @@ export function eventAdmin(root) {
       )
     ),
     h('div', { class: 'card' },
-      h('h2', null, isSingles ? 'Player Entries (' + eventPlayerEntries.length + ')' : 'Team Entries (' + eventTeams.length + ')'),
+      h('h2', null, isSingles ? 'Player Entries (' + getPlayerEntries().length + ')' : 'Team Entries (' + eventTeams.length + ')'),
       isSingles ? (
         (() => {
           const entries = getPlayerEntries();

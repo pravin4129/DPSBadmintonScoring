@@ -821,7 +821,8 @@ export function eventAdmin(root) {
               const current = event.bracketConfig || {};
               const config = { ...current, type, startRound };
               if (await act(() => api('PATCH', `/api/events/${eventId}`, { bracketConfig: config }), 'Bracket configuration saved')) {
-                // Data refreshed by act()
+                // Force rerender to pick up new data
+                eventAdmin(root);
               }
             } }, 'Save Configuration')
           );

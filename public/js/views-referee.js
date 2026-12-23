@@ -22,15 +22,19 @@ export function myMatches(root) {
   
   // Group matches by event and pool when no event is selected
   const groupedMatches = !ev ? (() => {
-    const groups = new Map();
+    const eventGroups = new Map();
     list.forEach(m => {
       const evName = ix.events[m.eventId]?.name || 'Unknown';
+      if (!eventGroups.has(evName)) eventGroups.set(evName, new Map());
       const poolName = m.poolId ? (S.pub.pools.find(p => p.id === m.poolId)?.name || 'Unknown') : (m.stage || 'Unknown');
-      const key = evName + '||' + poolName;
-      if (!groups.has(key)) groups.set(key, { evName, poolName, matches: [] });
-      groups.get(key).matches.push(m);
+      const pools = eventGroups.get(evName);
+      if (!pools.has(poolName)) pools.set(poolName, []);
+      pools.get(poolName).push(m);
     });
-    return Array.from(groups.values());
+    return Array.from(eventGroups.entries()).map(([evName, poolMap]) => ({
+      evName,
+      pools: Array.from(poolMap.entries()).map(([poolName, matches]) => ({ poolName, matches }))
+    }));
   })() : [{ matches: list }];
   
   put(root, h('h2', null, 'Browse matches'),
@@ -44,11 +48,14 @@ export function myMatches(root) {
       ),
       B.tie ? h('p', null, h('a', { href: '#/tie/' + B.tie }, 'Open tie page (create matches)')) : null
     ),
-    groupedMatches.some(g => g.matches.length) ? h('div', null, groupedMatches.map(g => {
+    groupedMatches.some(g => ev ? g.matches.length : g.pools?.some(p => p.matches.length)) ? h('div', null, groupedMatches.map(g => {
       if (!ev) {
         return h('div', null,
-          h('h3', { style: 'margin-top: 20px' }, g.evName + ' - ' + g.poolName),
-          h('div', { class: 'grid' }, g.matches.map(withBtn))
+          h('h3', { style: 'margin-top: 20px' }, g.evName),
+          ...g.pools.map(p => h('div', null,
+            h('h4', { style: 'margin-left: 12px; margin-top: 12px; font-weight: 600; color: var(--mut)' }, p.poolName),
+            h('div', { class: 'grid' }, p.matches.map(withBtn))
+          ))
         );
       }
       return h('div', { class: 'grid' }, g.matches.map(withBtn));

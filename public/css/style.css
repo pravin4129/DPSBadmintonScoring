@@ -329,3 +329,5 @@ dialog::backdrop { background: rgba(0, 0, 0, .45); }
 .btn-reset:hover { background: var(--red); color: #fff; border-color: var(--red); }
 .btn-reset .ico { font-size: 16px; line-height: 1; display: inline-block; transition: transform .35s; }
 .btn-reset:hover .ico { transform: rotate(-360deg); }
+
+.filter-group h4 { margin: 16px 0 8px 12px; font-size: 14px; text-transform: uppercase; letter-spacing: 0.5px; }

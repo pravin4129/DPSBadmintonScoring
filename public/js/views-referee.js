@@ -8,11 +8,10 @@ const B = { event: '', stage: '', tie: '' };
 
 export function myMatches(root) {
   const u = session.user, P = S.pub;
-  const mine = P.matches.filter((m) => m.scorerId === u.id && ['In progress', 'Suspended', 'Completed', 'Confirmed'].includes(m.state));
   const tiesMine = P.ties.filter((t) => t.refereeId === u.id && t.state !== 'Completed' && t.entryAId && t.entryBId);
   const quick = (m) => ['Ready', 'In progress', 'Suspended', 'Completed'].includes(m.state) && !m.tieId ? h('button', { class: 'btn sm alt', style: 'margin-left:6px', title: 'Testing shortcut: generate a random score, save and confirm the result', onclick: async () => { if (confirm(`Generate a RANDOM result for ${m.label} and confirm it? (testing only)`) && await run(() => api('POST', `/api/matches/${m.id}/quick-result`, {}), 'Random result saved and confirmed')) { await load(); rerender(); } } }, '⚡ Random result & confirm') : null;
   const withBtn = (m) => h('div', null, matchCard(m), ['Ready', 'In progress', 'Suspended', 'Completed', 'Confirmed'].includes(m.state) ? h('a', { class: 'btn sm' + (m.state === 'Confirmed' ? ' red' : ''), href: '#/score/' + m.id }, m.state === 'Ready' ? 'Open / start' : m.state === 'Confirmed' ? 'Restart match' : 'Continue') : null, quick(m));
-  put(root, h('h1', null, 'My matches'));
+  put(root, h('h1', null, 'Matches'));
 
   // Event -> Pool or stage -> Team tie -> Match
   const ev = ix.events[B.event], stages = ev ? [...P.pools.filter((p) => p.eventId === ev.id).map((p) => [p.id, p.name]), ...[...new Set((ev.type === 'team' ? P.ties : P.matches).filter((n) => n.eventId === ev.id && n.stage !== 'POOL').map((n) => n.stage))].map((s) => ['stage:' + s, s])] : [];
@@ -24,8 +23,7 @@ export function myMatches(root) {
     B.tie ? h('p', null, h('a', { href: '#/tie/' + B.tie }, 'Open tie page (create matches)')) : null,
     list.length ? h('div', { class: 'grid' }, list.map(withBtn)) : h('p', { class: 'mut' }, 'No matches to show'));
 
-  // My matches and team ties below Browse matches
-  if (mine.length) put(root, h('h2', null, 'My matches'), h('div', { class: 'grid' }, mine.map(withBtn)));
+  // Team ties
   if (tiesMine.length) put(root, h('h2', null, 'My team ties'), h('div', { class: 'grid' }, tiesMine.map(tieCard)));
 }
 

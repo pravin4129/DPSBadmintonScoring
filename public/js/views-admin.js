@@ -34,6 +34,7 @@ function uploader(kind, url) {
   return h('div', null, h('div', { class: 'row' }, h('button', { class: 'btn alt sm', onclick: () => download(kind + '-template.csv', TEMPLATES[kind] + '\n') }, 'Download template'), file), ta, h('p', null, h('button', { class: 'btn', onclick: preview }, 'Preview')), out);
 }
 
+let setupTab = 'tournament';
 export function setup(root) {
   const t = S.pub.tournament, A = S.admin, f = {};
   if (!A) return put(root, h('p', null, 'Loading admin data...'));
@@ -154,7 +155,17 @@ Pool matches go back to the start state, all scores/results are erased, and the 
     !S.pub.events.length ? h('p', null, h('button', { class: 'btn alt', onclick: () => confirm('Load demo players, a singles event and a team event?') && act(() => api('POST', '/api/demo'), 'Demo data loaded (captain1..4 / cap123)') }, 'Load demo data')) : null,
     h('p', { class: 'mut' }, 'Backups: ' + (A.backups.join(', ') || 'none yet')), h('h3', null, 'Recent changes'),
     h('div', { class: 'scroll' }, h('table', { class: 'tbl' }, h('tbody', null, A.audit.slice(0, 15).map((x) => h('tr', null, h('td', null, x.time.slice(0, 16).replace('T', ' ')), h('td', null, x.action), h('td', null, x.entityId), h('td', null, x.reason || '')))))));
-  put(root, h('h1', null, 'Tournament setup'), tf, rules, evForm, users, teamEventSection, misc);
+  const tabs = [
+    ['tournament', 'Tournament', [tf]],
+    ['rules', 'Scoring rules (' + S.pub.ruleSets.length + ')', [rules]],
+    ['events', 'Events (' + S.pub.events.length + ')', [evForm, teamEventSection]],
+    ['users', 'Users (' + A.users.length + ')', [users]],
+    ['data', 'Data & audit', [misc]],
+  ];
+  if (!tabs.some((x) => x[0] === setupTab)) setupTab = 'tournament';
+  put(root, h('h1', null, 'Tournament setup'),
+    h('div', { class: 'tabs' }, tabs.map(([id, label]) => h('button', { class: id === setupTab ? 'on' : '', onclick: () => { setupTab = id; rerender(); } }, label))),
+    ...tabs.find((x) => x[0] === setupTab)[2]);
 }
 
 export function players(root) {

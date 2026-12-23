@@ -26,16 +26,21 @@ export function myMatches(root) {
     const eventGroups = new Map();
     list.forEach(m => {
       const evName = ix.events[m.eventId]?.name || 'Unknown';
-      if (!eventGroups.has(evName)) eventGroups.set(evName, new Map());
+      if (!eventGroups.has(evName)) eventGroups.set(evName, []);
       const poolName = m.poolId ? (S.pub.pools.find(p => p.id === m.poolId)?.name || 'Unknown') : (m.stage || 'Unknown');
-      const pools = eventGroups.get(evName);
-      if (!pools.has(poolName)) pools.set(poolName, []);
-      pools.get(poolName).push(m);
+      eventGroups.get(evName).push({ poolName, match: m });
     });
-    return Array.from(eventGroups.entries()).map(([evName, poolMap]) => ({
-      evName,
-      pools: Array.from(poolMap.entries()).map(([poolName, matches]) => ({ poolName, matches: matches || [] }))
-    }));
+    return Array.from(eventGroups.entries()).map(([evName, items]) => {
+      const poolMap = new Map();
+      items.forEach(item => {
+        if (!poolMap.has(item.poolName)) poolMap.set(item.poolName, []);
+        poolMap.get(item.poolName).push(item.match);
+      });
+      return {
+        evName,
+        pools: Array.from(poolMap.entries()).map(([poolName, matches]) => ({ poolName, matches }))
+      };
+    });
   })() : [{ matches: list }];
   
   put(root, h('h2', null, 'Browse matches'),
@@ -54,19 +59,17 @@ export function myMatches(root) {
         const evKey = g.evName;
         const evExpanded = accordionState.get(evKey) !== false;
         return h('div', null,
-          h('h3', { style: 'margin-top: 20px; cursor: pointer; display: flex; align-items: center; gap: 8px' }, 
+          h('h3', { style: 'margin-top: 20px; cursor: pointer; display: flex; align-items: center; gap: 8px', onclick: () => { accordionState.set(evKey, !evExpanded); rerender(); } }, 
             h('span', { style: 'font-size: 18px; transition: transform 0.2s; transform: ' + (evExpanded ? 'rotate(90deg)' : 'rotate(-90deg)') }, '▾'),
-            h('span', null, g.evName + ' (' + g.pools.reduce((sum, p) => sum + (Array.isArray(p.matches) ? p.matches.length : 0), 0) + ')'),
-            { onclick: () => { accordionState.set(evKey, !evExpanded); rerender(); } }
+            h('span', null, g.evName + ' (' + (Array.isArray(g.pools) ? g.pools.reduce((sum, p) => sum + (p.matches ? p.matches.length : 0), 0) : 0) + ')')
           ),
           evExpanded ? (g.pools.map(p => {
             const poolKey = evKey + '||' + p.poolName;
             const poolExpanded = accordionState.get(poolKey) !== false;
             return h('div', null,
-              h('h4', { style: 'margin-left: 12px; margin-top: 12px; cursor: pointer; display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--mut)' },
+              h('h4', { style: 'margin-left: 12px; margin-top: 12px; cursor: pointer; display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--mut)', onclick: () => { accordionState.set(poolKey, !poolExpanded); rerender(); } },
                 h('span', { style: 'font-size: 14px; transition: transform 0.2s; transform: ' + (poolExpanded ? 'rotate(90deg)' : 'rotate(-90deg)') }, '▾'),
-                h('span', null, p.poolName + ' (' + (Array.isArray(p.matches) ? p.matches.length : 0) + ')'),
-                { onclick: () => { accordionState.set(poolKey, !poolExpanded); rerender(); } }
+                h('span', null, p.poolName + ' (' + (p.matches ? p.matches.length : 0) + ')')
               ),
               poolExpanded ? h('div', { class: 'grid' }, p.matches.map(withBtn)) : null
             );

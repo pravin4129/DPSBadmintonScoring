@@ -499,8 +499,8 @@ export function eventAdmin(root) {
   
   const isSingles = event.type === 'singles';
   
-  // For singles events, get player entries
-  const eventPlayerEntries = isSingles ? eventEntries.filter(e => e.playerIds && e.playerIds.length > 0) : [];
+  // For singles events, get player entries (calculated dynamically)
+  const getPlayerEntries = () => isSingles ? A.entries.filter(e => e.eventId === eventId && e.playerIds && e.playerIds.length > 0) : [];
 
   put(root, h('h1', null, event.name),
     h('div', { class: 'card' },
@@ -541,6 +541,8 @@ export function eventAdmin(root) {
               const player = A.players.find(p => e.playerIds && e.playerIds.includes(p.id));
               return player ? { id: e.id, name: player.name } : null;
             }).filter(Boolean) : poolEntries;
+            const currentEntries = getPlayerEntries();
+            const filteredPoolItems = poolItems.filter(item => currentEntries.some(e => e.id === item.id));
             return h('div', {
               style: 'flex:1;min-width:250px;border:2px solid var(--line);border-radius:8px;padding:15px;background:#f9f9f9',
               ondragover: (e) => { e.preventDefault(); e.currentTarget.style.background = '#e8f5e9'; },
@@ -562,9 +564,9 @@ export function eventAdmin(root) {
                 }
               }
             },
-              h('h4', null, p.name, ' (', poolItems.length, ')'),
-              poolItems.length === 0 ? h('em', { class: 'mut' }, 'No ' + (isSingles ? 'players' : 'teams')) :
-              h('ul', { style: 'margin:10px 0;padding-left:20px' }, poolItems.map(t =>
+              h('h4', null, p.name, ' (', filteredPoolItems.length, ')'),
+              filteredPoolItems.length === 0 ? h('em', { class: 'mut' }, 'No ' + (isSingles ? 'players' : 'teams')) :
+              h('ul', { style: 'margin:10px 0;padding-left:20px' }, filteredPoolItems.map(t =>
                 h('li', {
                   style: 'padding:5px;background:white;border-radius:4px;margin-bottom:5px;cursor:grab;border:1px solid var(--line)',
                   draggable: 'true',
@@ -605,7 +607,8 @@ export function eventAdmin(root) {
             h('p', { class: 'mut', style: 'font-size:12px' }, 'Drag ' + (isSingles ? 'players' : 'teams') + ' here to remove from pools'),
             (() => {
               const assignedIds = new Set(eventPools.flatMap(p => p.entryIds));
-              const unassignedEntries = eventEntries.filter(e => !assignedIds.has(e.id));
+              const currentEntries = getPlayerEntries();
+              const unassignedEntries = currentEntries.filter(e => !assignedIds.has(e.id));
               const unassignedItems = isSingles ? unassignedEntries.map(e => {
                 const player = A.players.find(p => e.playerIds && e.playerIds.includes(p.id));
                 return player ? { id: e.id, name: player.name } : null;
@@ -633,23 +636,26 @@ export function eventAdmin(root) {
     h('div', { class: 'card' },
       h('h2', null, isSingles ? 'Player Entries (' + eventPlayerEntries.length + ')' : 'Team Entries (' + eventTeams.length + ')'),
       isSingles ? (
-        eventPlayerEntries.length === 0 ? h('p', { class: 'mut' }, 'No players in this event') :
-        h('div', { class: 'scroll' }, h('table', { class: 'tbl' },
-          h('thead', null, h('tr', null, ['Entry ID', 'Player Name', 'Pool', 'Seed', ''].map((x) => h('th', null, x)))),
-          h('tbody', null, eventPlayerEntries.map((e) => {
-            const pool = eventPools.find(p => p.entryIds.includes(e.id));
-            const player = A.players.find(p => e.playerIds && e.playerIds.includes(p.id));
-            return h('tr', null,
-              [e.id, player ? player.name : '-', pool ? pool.name : '-', e.seed || ''].map((c) => h('td', null, c)),
-              h('td', null, h('button', { class: 'btn sm red', onclick: async () => {
-                if (!confirm(`Remove ${player ? player.name : 'player'} from this event?`)) return;
-                if (await act(() => api('DELETE', `/api/entries/${e.id}`), 'Entry removed from event')) {
-                  // Data refreshed by act()
-                }
-              } }, 'Remove'))
-            );
-          }))
-        ))
+        (() => {
+          const entries = getPlayerEntries();
+          return entries.length === 0 ? h('p', { class: 'mut' }, 'No players in this event') :
+          h('div', { class: 'scroll' }, h('table', { class: 'tbl' },
+            h('thead', null, h('tr', null, ['Entry ID', 'Player Name', 'Pool', 'Seed', ''].map((x) => h('th', null, x)))),
+            h('tbody', null, entries.map((e) => {
+              const pool = eventPools.find(p => p.entryIds.includes(e.id));
+              const player = A.players.find(p => e.playerIds && e.playerIds.includes(p.id));
+              return h('tr', null,
+                [e.id, player ? player.name : '-', pool ? pool.name : '-', e.seed || ''].map((c) => h('td', null, c)),
+                h('td', null, h('button', { class: 'btn sm red', onclick: async () => {
+                  if (!confirm(`Remove ${player ? player.name : 'player'} from this event?`)) return;
+                  if (await act(() => api('DELETE', `/api/entries/${e.id}`), 'Entry removed from event')) {
+                    // Data refreshed by act()
+                  }
+                } }, 'Remove'))
+              );
+            }))
+          ));
+        })()
       ) : (
         eventTeams.length === 0 ? h('p', { class: 'mut' }, 'No teams in this event') :
         h('div', { class: 'scroll' }, h('table', { class: 'tbl' },
@@ -711,7 +717,7 @@ export function eventAdmin(root) {
             try {
               let added = 0;
               for (const player of matchingPlayers) {
-                const existingEntry = eventPlayerEntries.find(e => e.playerIds && e.playerIds.includes(player.id));
+                const existingEntry = getPlayerEntries().find(e => e.playerIds && e.playerIds.includes(player.id));
                 if (!existingEntry) {
                   await run(() => api('POST', `/api/events/${eventId}/entries`, {
                     name: player.name,
@@ -733,7 +739,7 @@ export function eventAdmin(root) {
             }
           } }, `Auto-populate players (${event.name})`),
           h('div', { class: 'form' },
-            field('Player', sel([['', '-'], ...A.players.map(p => [p.id, p.name])].filter(([id]) => !eventPlayerEntries.find(e => e.playerIds && e.playerIds.includes(id))), '')),
+            field('Player', sel([['', '-'], ...A.players.map(p => [p.id, p.name])].filter(([id]) => !getPlayerEntries().find(e => e.playerIds && e.playerIds.includes(id))), '')),
             field('Seed', inp({ type: 'number', placeholder: 'Optional' })),
             h('button', { class: 'btn', onclick: async () => {
               const playerId = document.querySelector('select').value;

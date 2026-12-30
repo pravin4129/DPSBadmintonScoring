@@ -25,7 +25,8 @@ The app uses Oracle Cloud Infrastructure (OCI) Object Storage as the **primary d
 
 To enable OCI as the primary database, set the following environment variable:
 
-- `DEFAULT_PASSWORD` - Default password for all user roles (admin, referee, captain). Defaults to `123456`
+- `DEFAULT_PASSWORD` - Fallback password for all roles. Defaults to `123456`
+- `ADMIN_PASSWORD`, `ORGANISER_PASSWORD`, `REFEREE_PASSWORD`, `CAPTAIN_PASSWORD` - Optional per-role passwords. When set, they are re-applied to every user of that role at each startup
 - `OCI_PAR_URL` - Pre-Authenticated Request (PAR) URL for your OCI bucket/folder
   - Example: `https://objectstorage.us-phoenix-1.oraclecloud.com/p/.../n/.../b/.../o/`
 - `OCI_PAR_FOLDER` - (Optional) Folder name within the bucket. If PAR URL already includes folder, leave this empty

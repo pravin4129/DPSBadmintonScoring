@@ -17,6 +17,8 @@ const PORT = +process.env.PORT || 3000;
 const SCHEMA = 1;
 const now = () => new Date().toISOString();
 const DEFAULT_PASSWORD = process.env.DEFAULT_PASSWORD || '123456';
+const ROLE_PASSWORDS = { admin: process.env.ADMIN_PASSWORD, organiser: process.env.ORGANISER_PASSWORD, referee: process.env.REFEREE_PASSWORD, captain: process.env.CAPTAIN_PASSWORD };
+const pwFor = (role) => ROLE_PASSWORDS[role] || DEFAULT_PASSWORD;
 
 class HttpError extends Error { constructor(status, msg, extra) { super(msg); this.status = status; this.extra = extra; } }
 const bad = (m, x) => new HttpError(400, m, x);
@@ -303,13 +305,14 @@ function seed() {
   for (const p of Object.values(E.PRESETS)) if (!by('ruleSets', p.id)) db.ruleSets.push({ ...p, builtin: true });
   if (!db.users.length) {
     const mk = (username, pw, role, name) => db.users.push({ id: nextId('U'), username, role, name, ...(({ salt, hash }) => ({ salt, hash }))(hashPw(pw)) });
-    mk('admin', DEFAULT_PASSWORD, 'organiser', 'Organiser'); mk('referee1', DEFAULT_PASSWORD, 'referee', 'Referee 1'); mk('referee2', DEFAULT_PASSWORD, 'referee', 'Referee 2');
+    mk('admin', pwFor('admin'), 'organiser', 'Organiser'); mk('referee1', pwFor('referee'), 'referee', 'Referee 1'); mk('referee2', pwFor('referee'), 'referee', 'Referee 2');
   }
-  const addUser = (username, role, name, entryId = null) => { if (!db.users.some((u) => u.username === username)) db.users.push({ id: nextId('U'), username, role, name, entryId, ...hashPw(DEFAULT_PASSWORD) }); };
+  const addUser = (username, role, name, entryId = null) => { if (!db.users.some((u) => u.username === username)) db.users.push({ id: nextId('U'), username, role, name, entryId, ...hashPw(pwFor(role)) }); };
   const adm = db.users.find((u) => u.username === 'admin'); if (adm) adm.role = 'admin';
   addUser('organiser', 'organiser', 'Organiser');
   const seen = new Set();
   for (const e of db.entries) if (e.teamId && !seen.has(e.teamId)) { seen.add(e.teamId); addUser(e.teamId, 'captain', e.name + ' Captain', e.id); }
+  for (const u of db.users) if (ROLE_PASSWORDS[u.role]) Object.assign(u, hashPw(ROLE_PASSWORDS[u.role]));
   Object.keys(FILES).forEach(saveColl); saveMeta();
 }
 // Initialize from OCI, then seed if needed
@@ -942,11 +945,11 @@ route('POST', '/api/users/reset-passwords', (c) => {
   role(c, 'organiser', 'admin');
   tx(['users', 'auditLog'], () => {
     for (const u of db.users) {
-      const { salt, hash } = hashPw(DEFAULT_PASSWORD);
+      const { salt, hash } = hashPw(pwFor(u.role));
       u.salt = salt;
       u.hash = hash;
     }
-    audit(c.u, 'users', null, `Reset all passwords to ${DEFAULT_PASSWORD}`, 'password reset');
+    audit(c.u, 'users', null, 'Reset all passwords to the configured defaults', 'password reset');
   });
   return { success: true, count: db.users.length };
 });
@@ -1189,7 +1192,7 @@ function demo() {
   importEntries(tm, teamRows, true);
   tx(['pools', 'entries'], () => { makePools(ms, 2, 'snake'); makePools(tm, 1, 'random'); });
   tx(['matches', 'ties'], () => { generateFixtures(ms); generateFixtures(tm); });
-  tx(['users'], () => db.entries.filter((e) => e.eventId === tm.id).forEach((e, i) => db.users.push({ id: nextId('U'), username: 'captain' + (i + 1), role: 'captain', name: e.name + ' captain', entryId: e.id, ...hashPw(DEFAULT_PASSWORD) })));
+  tx(['users'], () => db.entries.filter((e) => e.eventId === tm.id).forEach((e, i) => db.users.push({ id: nextId('U'), username: 'captain' + (i + 1), role: 'captain', name: e.name + ' captain', entryId: e.id, ...hashPw(pwFor('captain')) })));
   const courts = T().courts; let i = 0; const base = new Date(); base.setMinutes(0, 0, 0); base.setHours(base.getHours() + 1);
   tx(['matches', 'ties'], () => [...db.matches.filter((m) => !m.tieId), ...db.ties].forEach((n) => { const at = new Date(base.getTime() + Math.floor(i / courts.length) * 40 * 60000); n.court = courts[i % courts.length]; n.time = new Date(at.getTime() - at.getTimezoneOffset() * 60000).toISOString().slice(0, 16); n.refereeId = db.users[1 + (i % 2)].id; if (n.entryAId) db.matches.filter((m) => m.tieId === n.id).forEach((m) => Object.assign(m, { court: n.court, time: n.time, refereeId: n.refereeId })); i++; }));
 }
@@ -1416,7 +1419,7 @@ setInterval(() => { for (const r of clients) r.write(': ping\n\n'); }, 25000).un
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   server.listen(PORT, '0.0.0.0', () => {
     const ips = Object.values(os.networkInterfaces()).flat().filter((i) => i.family === 'IPv4' && !i.internal).map((i) => `http://${i.address}:${PORT}`);
-    console.log(`Badminton scoring running:\n  http://localhost:${PORT}\n${ips.map((i) => '  ' + i).join('\n')}\nDefault organiser login: admin / ${DEFAULT_PASSWORD}`);
+    console.log(`Badminton scoring running:\n  http://localhost:${PORT}\n${ips.map((i) => '  ' + i).join('\n')}\nSign in as admin with ADMIN_PASSWORD (or DEFAULT_PASSWORD)`);
   });
 }
 export { server, db };

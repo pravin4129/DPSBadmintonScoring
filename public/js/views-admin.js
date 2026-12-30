@@ -35,6 +35,7 @@ function uploader(kind, url) {
 }
 
 let setupTab = 'tournament';
+
 export function setup(root) {
   const t = S.pub.tournament, A = S.admin, f = {};
   if (!A) return put(root, h('p', null, 'Loading admin data...'));
@@ -97,7 +98,12 @@ Pool matches go back to the start state, all scores/results are erased, and the 
     } }, 'Create event')));
 
   const u = {}, teams = A.entries.filter((x) => S.pub.events.find((ev) => ev.id === x.eventId)?.type === 'team');
-  const users = h('div', { class: 'card' }, h('h2', null, 'Users'), h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['Username', 'Name', 'Role', 'Team', ''].map((x) => h('th', null, x)))),
+  const users = h('div', { class: 'card' }, h('h2', null, 'Users'),
+    h('button', { class: 'btn alt sm', onclick: async () => {
+      if (!confirm('Reset ALL user passwords to "123456"?')) return;
+      await act(() => api('POST', '/api/users/reset-passwords'), 'All passwords reset to 123456');
+    } }, 'Reset all passwords to 123456'),
+    h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['Username', 'Name', 'Role', 'Team', ''].map((x) => h('th', null, x)))),
     h('tbody', null, A.users.map((x) => h('tr', null, h('td', null, x.username), h('td', null, x.name), h('td', null, x.role), h('td', null, x.entryId ? entryName(x.entryId) : ''), h('td', null, h('button', { class: 'btn sm red', onclick: () => confirm('Delete user ' + x.username + '?') && act(() => api('DELETE', '/api/users/' + x.id), 'Deleted') }, 'Delete')))))),
     h('h3', null, 'Add user'), h('div', { class: 'form' }, field('Username', (u.username = inp())), field('Password', (u.password = inp({ type: 'password' }))), field('Display name', (u.name = inp())), field('Role', (u.role = sel([['referee', 'Referee'], ['captain', 'Team captain'], ['organiser', 'Organiser']], 'referee'))),
       field('Team (captains)', (u.entry = sel([['', '-'], ...teams.map((x) => [x.id, x.name])], ''))), h('button', { class: 'btn', onclick: () => act(() => api('POST', '/api/users', { username: u.username.value, password: u.password.value, name: u.name.value, role: u.role.value, entryId: u.entry.value }), 'User added') }, 'Add')));
@@ -152,9 +158,10 @@ Pool matches go back to the start state, all scores/results are erased, and the 
   }
 
   const misc = h('div', { class: 'card' }, h('h2', null, 'Data'),
-    !S.pub.events.length ? h('p', null, h('button', { class: 'btn alt', onclick: () => confirm('Load demo players, a singles event and a team event?') && act(() => api('POST', '/api/demo'), 'Demo data loaded (captain1..4 / cap123)') }, 'Load demo data')) : null,
+    !S.pub.events.length ? h('p', null, h('button', { class: 'btn alt', onclick: () => confirm('Load demo players, a singles event and a team event?') && act(() => api('POST', '/api/demo'), 'Demo data loaded (captain1..4 / 123456)') }, 'Load demo data')) : null,
     h('p', { class: 'mut' }, 'Backups: ' + (A.backups.join(', ') || 'none yet')), h('h3', null, 'Recent changes'),
     h('div', { class: 'scroll' }, h('table', { class: 'tbl' }, h('tbody', null, A.audit.slice(0, 15).map((x) => h('tr', null, h('td', null, x.time.slice(0, 16).replace('T', ' ')), h('td', null, x.action), h('td', null, x.entityId), h('td', null, x.reason || '')))))));
+
   const tabs = [
     ['tournament', 'Tournament', [tf]],
     ['rules', 'Scoring rules (' + S.pub.ruleSets.length + ')', [rules]],
@@ -166,6 +173,58 @@ Pool matches go back to the start state, all scores/results are erased, and the 
   put(root, h('h1', null, 'Tournament setup'),
     h('div', { class: 'tabs' }, tabs.map(([id, label]) => h('button', { class: id === setupTab ? 'on' : '', onclick: () => { setupTab = id; rerender(); } }, label))),
     ...tabs.find((x) => x[0] === setupTab)[2]);
+}
+
+export function ociStorage(root) {
+  const FILES = ['tournaments', 'ruleSets', 'players', 'teams', 'events', 'entries', 'pools', 'ties', 'matches', 'users', 'auditLog', 'lineups'];
+  const FILE_NAMES = { tournaments: 'tournaments', ruleSets: 'rule-sets', players: 'players', teams: 'teams', events: 'events', entries: 'entries', pools: 'pools', ties: 'ties', matches: 'matches', users: 'users', auditLog: 'audit-log', lineups: 'lineups' };
+  const ociBackupState = { loading: false };
+  
+  const ociBrowser = h('div', { class: 'card' }, h('h2', null, 'OCI Object Storage'),
+    h('div', { class: 'row' },
+      ociBackupState.loading ? h('span', { class: 'mut' }, 'Backing up...') :
+      h('button', { class: 'btn alt', onclick: async () => {
+        if (!confirm('Backup all data to OCI?')) return;
+        ociBackupState.loading = true;
+        rerender();
+        try {
+          await run(() => api('POST', '/api/oci/backup', { folderName: '' }), 'Data backed up to OCI');
+          toast('Backup completed successfully');
+          await load();
+          rerender();
+        } catch (err) {
+          toast('Backup failed: ' + err.message, true);
+        } finally {
+          ociBackupState.loading = false;
+          rerender();
+        }
+      } }, 'Backup to OCI')
+    ),
+    h('div', null,
+      h('h3', null, 'Collections'),
+      h('div', { class: 'scroll' }, h('table', { class: 'tbl' },
+        h('thead', null, h('tr', null, ['Collection', 'Filename', ''].map((x) => h('th', null, x)))),
+        h('tbody', null, FILES.map((key) => h('tr', null,
+          h('td', null, key),
+          h('td', null, FILE_NAMES[key] + '.json'),
+          h('td', null,
+            h('button', { class: 'btn sm', disabled: ociBackupState.loading, onclick: async () => {
+              const filename = FILE_NAMES[key] + '.json';
+              try {
+                const data = await run(() => api('GET', `/api/oci/load-json?folderName=&filename=${filename}`));
+                download(filename, JSON.stringify(data.items || data, null, 2));
+                toast('Downloaded ' + filename);
+              } catch (err) {
+                toast('Failed to download: ' + err.message, true);
+              }
+            } }, 'Download')
+          )
+        )))
+      ))
+    )
+  );
+  
+  put(root, h('h1', null, 'OCI Storage'), ociBrowser);
 }
 
 export function players(root) {
@@ -502,30 +561,52 @@ export function teams(root) {
 }
 
 
+const bracketStages = (cfg) => {
+  const O = ['QF', 'SF', 'F'], s = cfg.stages || O.slice(Math.max(0, O.indexOf(cfg.startRound || 'QF')));
+  return O.filter((x) => x === 'F' || s.includes(x));
+};
+
 function manualBracketEditor(event, eventId) {
   const cfg = event.bracketConfig || {};
-  if (cfg.type !== 'manual') return null;
-  const stage = cfg.startRound || 'QF', count = stage === 'QF' ? 4 : stage === 'SF' ? 2 : 1;
-  const pools = S.pub.pools.filter((p) => p.eventId === eventId).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  const stages = bracketStages(cfg);
+  const eventPools = S.pub.pools.filter((p) => p.eventId === eventId);
+  const totalQualifiers = eventPools.reduce((sum, p) => sum + (p.qualifiers || 2), 0);
+  const defaultQF = totalQualifiers === 6 ? 3 : 4;
+  const defaultSF = totalQualifiers === 6 ? 2 : 4;
+  const count = (s) => (s === 'F' ? 1 : (cfg.counts?.[s] !== undefined ? cfg.counts[s] : (s === 'QF' ? defaultQF : defaultSF)));
+  const pools = eventPools.sort((a, b) => String(a.name).localeCompare(String(b.name)));
   const letter = (p) => String(p.name).replace(/^pool\s*/i, '').trim().toUpperCase();
-  const choices = [['', '- select -']];
-  pools.forEach((p) => { const n = S.pub.entries.filter((e) => e.poolId === p.id).length; for (let i = 1; i <= n; i++) choices.push([letter(p) + i, letter(p) + i + (i <= (p.qualifiers ?? 2) ? '' : ' (non-qualifier)')]); });
+  const poolChoices = [['', '- select -']];
+  pools.forEach((p) => { const n = S.pub.entries.filter((e) => e.poolId === p.id).length; for (let i = 1; i <= n; i++) poolChoices.push([letter(p) + i, letter(p) + i + (i <= (p.qualifiers ?? 2) ? '' : ' (non-qualifier)')]); });
   const nx = pools.filter((p) => S.pub.entries.filter((e) => e.poolId === p.id).length > (p.qualifiers ?? 2)).length;
-  for (let i = 1; i <= nx; i++) choices.push(['X' + i, 'X' + i + ' - best next-placed #' + i]);
-  const saved = cfg.matchups || [];
-  const rows = Array.from({ length: count }, (_, i) => ({ a: sel(choices, (saved[i] || {}).sideA || ''), b: sel(choices, (saved[i] || {}).sideB || '') }));
+  for (let i = 1; i <= nx; i++) poolChoices.push(['X' + i, 'X' + i + ' - best next-placed #' + i]);
+  const earlier = [], sections = {};
+  stages.forEach((stage) => {
+    const n = count(stage), saved = (cfg.rounds || {})[stage] || (stage === stages[0] ? cfg.matchups : null) || [], choices = [...poolChoices];
+    earlier.forEach(({ s, c }) => {
+      for (let i = 1; i <= c; i++) choices.push([`W:${s}${i}`, `Winner of ${s}${i}`]);
+      choices.push([`BL:${s}`, `Best remaining ${s} team (most wins, then point difference)`]);
+      if (c > 2) choices.push([`BL2:${s}`, `2nd best remaining ${s} team`]);
+    });
+    sections[stage] = Array.from({ length: n }, (_, i) => ({ a: sel(choices, (saved[i] || {}).sideA || ''), b: sel(choices, (saved[i] || {}).sideB || '') }));
+    earlier.push({ s: stage, c: n });
+  });
   const save = () => {
-    const matchups = rows.map((r) => ({ sideA: r.a.value, sideB: r.b.value }));
-    if (matchups.some((m) => !m.sideA || !m.sideB)) return toast('Select both sides for every fixture', true);
-    const all = matchups.flatMap((m) => [m.sideA, m.sideB]); if (new Set(all).size !== all.length) return toast('A slot is used more than once', true);
-    return act(() => api('PATCH', '/api/events/' + eventId, { bracketConfig: { ...cfg, matchups } }), 'Knockout fixtures saved');
+    const rounds = {};
+    for (const st of stages) rounds[st] = sections[st].map((r) => ({ sideA: r.a.value, sideB: r.b.value }));
+    const all = Object.values(rounds).flat().flatMap((m) => [m.sideA, m.sideB]);
+    if (all.some((x) => !x)) return toast('Select both sides for every fixture', true);
+    if (new Set(all).size !== all.length) return toast('A slot is used more than once', true);
+    return act(() => api('PATCH', '/api/events/' + eventId, { bracketConfig: { ...cfg, stages, rounds } }), 'Knockout fixtures saved');
   };
   return h('div', { style: 'margin-top:16px;padding:12px;border:1px solid #ddd;border-radius:6px' },
-    h('h3', null, 'Manual knockout fixtures (' + stage + ')'),
-    h('p', { class: 'mut' }, 'A1 = Pool A winner, A2 = runner-up, etc. X1, X2 = best next-placed teams across pools (e.g. best 3rd place). Later rounds are fed by the winners in order. Save the Starting round above first to change the number of fixtures.'),
-    h('table', { class: 'tbl' },
-      h('thead', null, h('tr', null, ['Fixture', 'Side A', '', 'Side B'].map((x) => h('th', null, x)))),
-      h('tbody', null, rows.map((r, i) => h('tr', null, h('td', null, stage === 'F' ? 'F' : stage + (i + 1)), h('td', null, r.a), h('td', null, 'v'), h('td', null, r.b))))),
+    h('h3', null, 'Knockout fixtures (' + stages.join(' → ') + ')'),
+    h('p', { class: 'mut' }, 'A1 = Pool A winner, A2 = runner-up, etc. X1, X2 = best next-placed teams across pools. Later rounds can take "Winner of QF1" or "Best remaining QF team". Define fixtures here for custom matchups, then click Generate Bracket. If no fixtures are defined, the bracket will be generated automatically.'),
+    stages.map((stage) => h('div', null,
+      h('h4', null, { QF: 'Quarter-finals', SF: 'Semi-finals', F: 'Final' }[stage]),
+      h('table', { class: 'tbl' },
+        h('thead', null, h('tr', null, ['Fixture', 'Side A', '', 'Side B'].map((x) => h('th', null, x)))),
+        h('tbody', null, sections[stage].map((r, i) => h('tr', null, h('td', null, stage === 'F' ? 'F' : stage + (i + 1)), h('td', null, r.a), h('td', null, 'v'), h('td', null, r.b))))))),
     h('button', { class: 'btn', style: 'margin-top:10px', onclick: save }, 'Save fixtures'));
 }
 
@@ -548,7 +629,7 @@ export function eventAdmin(root) {
   const isSingles = event.type === 'singles';
   
   // For singles events, get player entries (calculated dynamically)
-  const getPlayerEntries = () => isSingles ? A.entries.filter(e => e.eventId === eventId && e.playerIds && e.playerIds.length > 0) : [];
+  const getPlayerEntries = () => isSingles ? A.entries.filter(e => e.eventId === eventId && e.playerIds && e.playerIds.length > 0) : eventEntries;
 
   put(root, h('h1', null, event.name),
     h('div', { class: 'card' },
@@ -857,15 +938,27 @@ export function eventAdmin(root) {
       h('div', { class: 'form' },
         (() => {
           const typeSel = sel([['auto', 'Automatic (seeded by standings)'], ['manual', 'Manual (custom matchups)']], (event.bracketConfig || {}).type || 'auto');
-          const roundSel = sel([['QF', 'Quarter-finals'], ['SF', 'Semi-finals'], ['F', 'Final']], (event.bracketConfig || {}).startRound || 'QF');
+          const current = event.bracketConfig || {}, st = bracketStages(current), cnt = current.counts || {};
+          const eventPools = S.pub.pools.filter((p) => p.eventId === eventId);
+          const totalQualifiers = eventPools.reduce((sum, p) => sum + (p.qualifiers || 2), 0);
+          const defaultQF = totalQualifiers === 6 ? 3 : 4; // 3 QF for 6 qualifiers, 4 QF for 8
+          const defaultSF = totalQualifiers === 6 ? 2 : 4;
+          const qfChk = inp({ type: 'checkbox' }), sfChk = inp({ type: 'checkbox' }), qfN = inp({ type: 'number', min: 1, max: 8, value: cnt.QF || defaultQF }), sfN = inp({ type: 'number', min: 1, max: 4, value: cnt.SF || defaultSF });
+          qfChk.checked = st.includes('QF'); sfChk.checked = st.includes('SF');
+          const roundSel = sel([['QF', 'Quarter-finals'], ['SF', 'Semi-finals'], ['F', 'Final']], current.startRound || 'QF');
           return h('div', null,
             field('Bracket type', typeSel),
             field('Starting round', roundSel),
+            h('label', { class: 'chk' }, qfChk, 'Include Quarter-finals'),
+            field('Quarter-final fixtures', qfN),
+            h('label', { class: 'chk' }, sfChk, 'Include Semi-finals'),
+            field('Semi-final fixtures', sfN),
+            h('p', { class: 'mut' }, `Total qualifiers: ${totalQualifiers} (from ${eventPools.length} pools). Adjust fixtures to match: ${totalQualifiers} qualifiers → ${defaultQF} QF, ${defaultSF} SF. The Final is always played.`),
             h('button', { class: 'btn alt', style: 'margin-top:10px', onclick: async () => {
               const type = typeSel.value;
               const startRound = roundSel.value;
-              const current = event.bracketConfig || {};
-              const config = { ...current, type, startRound };
+              const stages = [qfChk.checked ? 'QF' : null, sfChk.checked ? 'SF' : null, 'F'].filter(Boolean);
+              const config = { ...current, type, stages, startRound, counts: { QF: +qfN.value || defaultQF, SF: +sfN.value || defaultSF } };
               await act(() => api('PATCH', `/api/events/${eventId}`, { bracketConfig: config }), 'Bracket configuration saved');
             } }, 'Save Configuration')
           );

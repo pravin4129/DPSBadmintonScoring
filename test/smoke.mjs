@@ -54,7 +54,7 @@ const call = async (method, url, body, token) => {
   const data = await res.json().catch(() => ({})); return { status: res.status, data };
 };
 const login = async (u, p) => (await call('POST', '/api/login', { username: u, password: p })).data.token;
-const admin = await login('admin', 'admin123'), ref1 = await login('referee1', 'ref123'), ref2 = await login('referee2', 'ref123');
+const admin = await login('admin', '123456'), ref1 = await login('referee1', '123456'), ref2 = await login('referee2', '123456');
 assert.equal((await call('POST', '/api/login', { username: 'admin', password: 'x' })).status, 401);
 assert.equal((await call('POST', '/api/demo', {}, admin)).status, 200);
 let pub = (await call('GET', '/api/public')).data;
@@ -102,9 +102,9 @@ pub = (await call('GET', '/api/public')).data;
 ok('final confirmed => event Completed', () => assert.equal(pub.events.find((e) => e.id === ms.id).status, 'Completed'));
 
 // ---------- Team flow ----------
-const cap = [1, 2, 3, 4].map(async (i) => login('captain' + i, 'cap123')); const caps = await Promise.all(cap);
+const cap = [1, 2, 3, 4].map(async (i) => login('captain' + i, '123456')); const caps = await Promise.all(cap);
 const tie = pub.ties.find((t) => t.eventId === team.id);
-const tokenFor = async (entryId) => { const users = (await call('GET', '/api/admin', null, admin)).data.users; return login(users.find((u) => u.entryId === entryId).username, 'cap123'); };
+const tokenFor = async (entryId) => { const users = (await call('GET', '/api/admin', null, admin)).data.users; return login(users.find((u) => u.entryId === entryId).username, '123456'); };
 const tA = await tokenFor(tie.entryAId), tB = await tokenFor(tie.entryBId);
 const mySquad = async (tok) => (await call('GET', '/api/my/squad', null, tok)).data.squad;
 const mk = (sq) => { const m = sq.filter((p) => p.gender === 'M').map((p) => p.id), w = sq.filter((p) => p.gender === 'F').map((p) => p.id); return { WS1: [w[0]], MS1: [m[0]], MS2: [m[1]], WD1: [w[0], w[1]], MD1: [m[2], m[3]], MD2: [m[3], m[4]], XD1: [m[0], w[1]] }; };

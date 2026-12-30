@@ -147,8 +147,8 @@ export const stageName = (count) => (count === 1 ? 'F' : count === 2 ? 'SF' : co
 export const SLOT_GENDERS = { MS: ['M'], WS: ['F'], MD: ['M', 'M'], WD: ['F', 'F'], XD: ['M', 'F'] };
 export const TYPE_NAMES = { MS: "Men's Singles", WS: "Women's Singles", MD: "Men's Doubles", WD: "Women's Doubles", XD: 'Mixed Doubles' };
 export const DEFAULT_TEMPLATE = [
-  { id: 'WS1', type: 'WS' }, { id: 'MS1', type: 'MS' }, { id: 'MS2', type: 'MS' }, { id: 'WD1', type: 'WD' },
-  { id: 'MD1', type: 'MD' }, { id: 'MD2', type: 'MD' }, { id: 'XD1', type: 'XD' },
+  { id: 'MS1', type: 'MS' }, { id: 'MS2', type: 'MS' }, { id: 'MD1', type: 'MD' }, { id: 'MD2', type: 'MD' },
+  { id: 'XD1', type: 'XD' }, { id: 'WD1', type: 'WD' }, { id: 'WS1', type: 'WS' },
 ];
 export const DEFAULT_CONSTRAINTS = { maxPerPlayer: 2, minPerPlayer: 1, maxSinglesPerPlayer: 1, maxPairRepeat: 1, backToBack: 'warn' };
 export const DEFAULT_SQUAD = { men: 5, women: 2 };

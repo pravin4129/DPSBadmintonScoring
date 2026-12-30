@@ -6,12 +6,12 @@ import * as R from './views-referee.js';
 import * as C from './views-captain.js';
 
 const root = document.getElementById('app');
-const ORG = ['organiser', 'admin'], REF = ['referee', 'organiser', 'admin'], CAP = ['captain', 'organiser', 'admin'];
+const ORG = ['organiser', 'admin'], ADMIN = ['admin'], REF = ['referee', 'organiser', 'admin'], CAP = ['captain', 'organiser', 'admin'];
 // [pattern, view, live (re-render on data changes), roles allowed]
 const routes = [
   ['', P.liveBoard, true], ['events', P.events, true], ['event/:id', P.eventPage, true], ['pool/:id', P.poolPage, true], ['tie/:id', P.tiePage, true],
   ['match/:id', P.matchPage, true], ['entry/:id', P.entryPage, true], ['player/:id', P.playerPage, true], ['players', P.playersResults, true], ['results', P.eventResults, true], ['login', login],
-  ['admin', A.setup, false, ORG], ['admin/players', A.players, false, ORG], ['admin/teams', A.teams, false, ORG], ['admin/event/:id', A.eventAdmin, false, ORG],
+  ['admin', A.setup, false, ORG], ['admin/players', A.players, false, ORG], ['admin/teams', A.teams, false, ORG], ['admin/event/:id', A.eventAdmin, false, ORG], ['admin/oci', A.ociStorage, false, ADMIN],
   ['ref', R.myMatches, true, REF], ['score/:id', R.scoring, false, REF], ['captain', C.home, false, CAP], ['lineup/:id', C.lineup, false, CAP],
 ].map(([p, fn, live, roles]) => ({ re: new RegExp('^' + p.replace(/:(\w+)/g, '(?<$1>[^/]+)') + '$'), fn, live, roles }));
 
@@ -21,7 +21,7 @@ function render() {
   const path = location.hash.replace(/^#\/?/, '');
   cur = routes.find((r) => r.re.test(path)); const params = cur?.re.exec(path)?.groups || {};
   root.replaceChildren();
-  if (!S.pub) { put(root, h('p', { class: 'mut' }, 'Loading…')); return; }
+  if (!S.pub || !S.pub.tournament) { put(root, h('p', { class: 'mut' }, 'Loading…')); return; }
   document.getElementById('tname').textContent = S.pub.tournament.name;
   if (!cur) { put(root, h('p', null, 'Page not found')); } else if (!session.user && cur.fn !== login) { go('#/login'); }
   else if (cur.roles && !cur.roles.includes(session.user?.role)) { put(root, h('p', null, 'Please ', h('a', { href: '#/login' }, 'sign in'), ' with the right role to see this page.')); }
@@ -31,6 +31,7 @@ function render() {
 function nav(path) {
   const u = session.user, links = [['#/', 'Live'], ['#/events', 'Events']];
   if (u?.role === 'organiser' || u?.role === 'admin') links.push(['#/admin', 'Setup'], ['#/admin/players', 'Players'], ['#/admin/teams', 'Teams'], ['#/captain', 'Line-ups']);
+  if (u?.role === 'admin') links.push(['#/admin/oci', 'OCI Storage']);
   if (u && REF.includes(u.role)) links.push(['#/ref', 'Referee']);
   if (u?.role === 'captain') links.push(['#/captain', 'My team']);
   if (u) links.push(['#/results', 'Results']);

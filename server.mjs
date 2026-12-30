@@ -5,6 +5,9 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import * as E from './public/js/engine.js';
+import * as OCI from './oci-storage.mjs';
+import dotenv from 'dotenv';
+dotenv.config();
 
 const __dir = path.dirname(fileURLToPath(import.meta.url));
 const DATA = process.env.DATA_DIR || path.join(__dir, 'data');
@@ -13,16 +16,19 @@ const PUB = path.join(__dir, 'public');
 const PORT = +process.env.PORT || 3000;
 const SCHEMA = 1;
 const now = () => new Date().toISOString();
+const DEFAULT_PASSWORD = process.env.DEFAULT_PASSWORD || '123456';
 
 class HttpError extends Error { constructor(status, msg, extra) { super(msg); this.status = status; this.extra = extra; } }
 const bad = (m, x) => new HttpError(400, m, x);
 const forbid = (m = 'Forbidden') => new HttpError(403, m);
 const nf = (m = 'Not found') => new HttpError(404, m);
 
-// ---------------- Storage: one JSON file per entity, temp-file + rename, serialised (sync) writes ----------------
+// ---------------- Storage: OCI primary, local fallback ----------------
 const FILES = { tournaments: 'tournaments', ruleSets: 'rule-sets', players: 'players', teams: 'teams', events: 'events', entries: 'entries', pools: 'pools', ties: 'ties', matches: 'matches', users: 'users', auditLog: 'audit-log', lineups: 'lineups' };
 const db = {};
 let meta = { schemaVersion: SCHEMA, counters: {} };
+const OCI_FOLDER = process.env.OCI_PAR_FOLDER || '';
+const OCI_ENABLED = OCI.isConfigured();
 fs.mkdirSync(path.join(DATA, 'rallies'), { recursive: true });
 
 const writeAtomic = (file, obj) => {
@@ -32,15 +38,158 @@ const writeAtomic = (file, obj) => {
     catch (e) { if (i >= 20 || !['EPERM', 'EBUSY', 'EACCES'].includes(e.code)) throw e; Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25); }
   }
 };
+
 const readJson = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; } };
+
+const syncToOCI = async (key) => {
+  if (!OCI_ENABLED) return;
+  try {
+    const f = FILES[key];
+    const data = { schemaVersion: SCHEMA, items: db[key] };
+    await OCI.saveJson(`${f}.json`, data, false);
+    console.log(`Synced ${key} to OCI`);
+  } catch (error) {
+    console.error(`Failed to sync ${key} to OCI: ${error.message}`);
+  }
+};
+
+const readFromOCI = async (key) => {
+  if (!OCI_ENABLED) return null;
+  try {
+    const filename = `${FILES[key]}.json`;
+    const data = await OCI.loadJson(filename);
+    // Handle both formats: { items: [...] } or [...]
+    const items = data.items || data;
+    // Ensure we return an array
+    return Array.isArray(items) ? items : null;
+  } catch (error) {
+    console.log(`Failed to load ${key} from OCI: ${error.message}`);
+    return null;
+  }
+};
+
+const readMetaFromOCI = async () => {
+  if (!OCI_ENABLED) return null;
+  try {
+    return await OCI.loadJson('meta.json');
+  } catch (error) {
+    console.log(`Failed to load meta from OCI: ${error.message}`);
+    return null;
+  }
+};
+
+const writeToOCI = async (key, data) => {
+  if (!OCI_ENABLED) return;
+  try {
+    const filename = `${FILES[key]}.json`;
+    await OCI.saveJson(filename, { schemaVersion: SCHEMA, items: data }, true);
+    // Update manifest to include this file
+    await OCI.updateManifest([
+      { name: filename, type: 'collection', size: JSON.stringify(data).length, lastModified: new Date().toISOString() }
+    ]).catch(e => console.error('Failed to update manifest:', e));
+  } catch (error) {
+    console.error(`Failed to save ${key} to OCI: ${error.message}`);
+  }
+};
+
+const writeMetaToOCI = async () => {
+  if (!OCI_ENABLED) return;
+  try {
+    await OCI.saveJson('meta.json', meta, true);
+  } catch (error) {
+    console.error(`Failed to save meta to OCI: ${error.message}`);
+  }
+};
+
 for (const [k, f] of Object.entries(FILES)) {
   fs.rmSync(path.join(DATA, f + '.json.tmp'), { force: true });
   db[k] = readJson(path.join(DATA, f + '.json'), { items: [] }).items;
 }
 meta = readJson(path.join(DATA, 'meta.json'), meta);
-const saveColl = (k) => writeAtomic(path.join(DATA, FILES[k] + '.json'), { schemaVersion: SCHEMA, items: db[k] });
-const saveMeta = () => writeAtomic(path.join(DATA, 'meta.json'), meta);
+
+const saveColl = (k) => {
+  writeAtomic(path.join(DATA, FILES[k] + '.json'), { schemaVersion: SCHEMA, items: db[k] });
+  writeToOCI(k, db[k]).catch(e => console.error(`OCI sync failed for ${k}:`, e));
+};
+const saveMeta = () => {
+  writeAtomic(path.join(DATA, 'meta.json'), meta);
+  writeMetaToOCI().catch(e => console.error('OCI meta sync failed:', e));
+};
 const nextId = (p) => { meta.counters[p] = (meta.counters[p] || 0) + 1; return `${p}-${String(meta.counters[p]).padStart(4, '0')}`; };
+
+// Initialize from OCI on startup
+async function initFromOCI() {
+  if (!OCI_ENABLED) {
+    console.log('OCI not configured, using local storage only');
+    return;
+  }
+
+  console.log('Initializing from OCI...');
+  let loadedFromOCI = false;
+  try {
+    await OCI.ensureFolder();
+
+    // Load meta first
+    const ociMeta = await readMetaFromOCI();
+    if (ociMeta) {
+      Object.assign(meta, ociMeta);
+      writeAtomic(path.join(DATA, 'meta.json'), meta);
+      console.log('Loaded meta from OCI');
+    }
+
+    // Try loading from backup file first
+    try {
+      const backupData = await OCI.loadJson('latest/backup.json');
+      if (backupData && backupData.data) {
+        // Load from backup structure
+        for (const [k] of Object.entries(FILES)) {
+          if (k !== 'users' && Array.isArray(backupData.data[k])) {
+            db[k] = backupData.data[k];
+            const f = FILES[k];
+            writeAtomic(path.join(DATA, f + '.json'), { schemaVersion: SCHEMA, items: db[k] });
+            console.log(`Loaded ${k} from OCI backup (${db[k].length} items)`);
+            loadedFromOCI = true;
+          }
+        }
+        if (backupData.meta) {
+          Object.assign(meta, backupData.meta);
+          writeAtomic(path.join(DATA, 'meta.json'), meta);
+        }
+      }
+    } catch (backupError) {
+      console.log('No backup file in OCI, trying individual files...');
+      // Load each collection individually
+      for (const [k, f] of Object.entries(FILES)) {
+        if (k === 'users') continue;
+        try {
+          const ociData = await readFromOCI(k);
+          if (Array.isArray(ociData) && ociData.length > 0) {
+            db[k] = ociData;
+            writeAtomic(path.join(DATA, f + '.json'), { schemaVersion: SCHEMA, items: db[k] });
+            console.log(`Loaded ${k} from OCI (${db[k].length} items)`);
+            loadedFromOCI = true;
+          }
+        } catch (fileError) {
+          // Silently skip files that don't exist in OCI
+        }
+      }
+    }
+
+    // Sync rally files
+    await syncRalliesFromOCI();
+
+    console.log('OCI initialization complete');
+  } catch (error) {
+    console.error('OCI initialization failed, using local data:', error.message);
+  }
+
+  // Initialize empty collections for any not loaded from OCI
+  for (const k of Object.keys(FILES)) {
+    if (!Array.isArray(db[k])) {
+      db[k] = [];
+    }
+  }
+}
 
 const secretFile = path.join(DATA, '.secret');
 if (!fs.existsSync(secretFile)) fs.writeFileSync(secretFile, crypto.randomBytes(32).toString('hex'));
@@ -77,8 +226,46 @@ const audit = (u, entity, entityId, reason, action) => db.auditLog.push({ id: ne
 // Rallies: one file per match
 const rallyCache = new Map();
 const rallyFile = (id) => path.join(DATA, 'rallies', `${id}.json`);
-const readRallies = (id) => { if (!rallyCache.has(id)) rallyCache.set(id, readJson(rallyFile(id), { rallies: [] }).rallies); return rallyCache.get(id); };
-const writeRallies = (m, rallies) => { rallyCache.set(m.id, rallies); writeAtomic(rallyFile(m.id), { schemaVersion: SCHEMA, matchId: m.id, games: m.live?.games || [], rallies }); };
+const rallyFileName = (id) => `rallies/${id}.json`;
+
+const readRallies = (id) => {
+  if (!rallyCache.has(id)) {
+    rallyCache.set(id, readJson(rallyFile(id), { rallies: [] }).rallies);
+  }
+  return rallyCache.get(id);
+};
+
+const writeRallies = (m, rallies) => {
+  const data = { schemaVersion: SCHEMA, matchId: m.id, games: m.live?.games || [], rallies };
+  rallyCache.set(m.id, rallies);
+  writeAtomic(rallyFile(m.id), data);
+  if (OCI_ENABLED) {
+    OCI.saveJson(rallyFileName(m.id), data, true).catch(e => console.error(`Failed to sync rally ${m.id} to OCI:`, e));
+  }
+};
+
+// Sync rally files from OCI on startup
+async function syncRalliesFromOCI() {
+  if (!OCI_ENABLED) return;
+  try {
+    const result = await OCI.listFiles();
+    // Only process files that look like rally files (M-XXXX.json format)
+    for (const file of result.files) {
+      if (file.name.match(/^M-\d{4}\.json$/) || file.name.startsWith('rallies/M-')) {
+        const matchId = file.name.replace(/^rallies\//, '').replace('.json', '');
+        try {
+          const data = await OCI.loadJson(file.name);
+          writeAtomic(rallyFile(matchId), data);
+          console.log(`Synced rally file for match ${matchId}`);
+        } catch (error) {
+          console.error(`Failed to sync rally ${file.name}:`, error.message);
+        }
+      }
+    }
+  } catch (error) {
+    console.log('No rally files in OCI or failed to list:', error.message);
+  }
+}
 
 function backup(tag) { try { fs.mkdirSync(BACKUPS, { recursive: true }); fs.cpSync(DATA, path.join(BACKUPS, tag), { recursive: true }); } catch (e) { console.error('backup failed', e.message); } }
 const dailyBackup = () => { const d = 'daily-' + now().slice(0, 10); if (!fs.existsSync(path.join(BACKUPS, d))) backup(d); };
@@ -90,6 +277,16 @@ const dec = (s) => { const b = Buffer.from(s, 'base64'), d = crypto.createDeciph
 
 // Auth
 const hashPw = (pw, salt = crypto.randomBytes(16).toString('hex')) => ({ salt, hash: crypto.scryptSync(pw, salt, 32).toString('hex') });
+
+// Reset admin password to environment default
+const resetAdminPassword = () => {
+  const adminUser = db.users.find(u => u.username === 'admin');
+  if (adminUser) {
+    const { salt, hash } = hashPw(DEFAULT_PASSWORD);
+    adminUser.salt = salt;
+    adminUser.hash = hash;
+  }
+};
 const sign = (p) => { const b = Buffer.from(JSON.stringify(p)).toString('base64url'); return b + '.' + crypto.createHmac('sha256', SECRET).update(b).digest('base64url'); };
 function verify(tok) {
   const [b, s] = (tok || '').split('.');
@@ -106,10 +303,12 @@ function seed() {
   for (const p of Object.values(E.PRESETS)) if (!by('ruleSets', p.id)) db.ruleSets.push({ ...p, builtin: true });
   if (!db.users.length) {
     const mk = (username, pw, role, name) => db.users.push({ id: nextId('U'), username, role, name, ...(({ salt, hash }) => ({ salt, hash }))(hashPw(pw)) });
-    mk('admin', 'admin123', 'organiser', 'Organiser'); mk('referee1', 'ref123', 'referee', 'Referee 1'); mk('referee2', 'ref123', 'referee', 'Referee 2');
+    mk('admin', DEFAULT_PASSWORD, 'organiser', 'Organiser'); mk('referee1', DEFAULT_PASSWORD, 'referee', 'Referee 1'); mk('referee2', DEFAULT_PASSWORD, 'referee', 'Referee 2');
   }
   Object.keys(FILES).forEach(saveColl); saveMeta();
 }
+// Initialize from OCI, then seed if needed
+await initFromOCI();
 seed(); dailyBackup(); setInterval(dailyBackup, 6 * 3600e3).unref();
 
 // ---------------- Domain helpers ----------------
@@ -291,8 +490,8 @@ function buildBracket(ev, perPool, extra) {
   if (!pools.length || !nodesOf(ev).some((n) => n.stage === 'POOL')) throw bad('Generate pool fixtures first');
   if (pending.length) throw bad(`${pending.length} pool ${ev.type === 'team' ? 'tie(s)' : 'match(es)'} not finished yet`);
   
-  // Manual mode: first-round fixtures are defined by the organiser (e.g. A1 v B2, X1 = best extra)
-  if (ev.bracketConfig?.type === 'manual') {
+  // Manual mode or when manual fixtures are defined: first-round fixtures are defined by the organiser (e.g. A1 v B2, X1 = best extra)
+  if (ev.bracketConfig?.type === 'manual' || (ev.bracketConfig?.rounds && Object.keys(ev.bracketConfig.rounds).length > 0)) {
     const tables = pools.map((p) => ({ pool: p, rows: E.standings(p.entryIds, E.poolUnits(ev, p.id, db.matches, db.ties), { team: ev.type === 'team', order: ev.rankOrder, lots: p.lots }) }));
     const letter = (p) => String(p.name).replace(/^pool\s*/i, '').trim().toUpperCase();
     const q = (p) => p.qualifiers ?? 2;
@@ -304,29 +503,52 @@ function buildBracket(ev, perPool, extra) {
       const t = tables.find((x) => letter(x.pool) === m[1]); if (!t) throw bad('Unknown pool in ' + tok);
       if (!t.rows[n]) throw bad(tok + ' does not exist (pool has ' + t.rows.length + ' entries)'); return t.rows[n].id;
     };
-    const ms = ev.bracketConfig.matchups || [], count = ms.length;
-    if (![1, 2, 4, 8].includes(count)) throw bad('Define 1, 2, 4 or 8 first-round fixtures');
-    const pairs = ms.map((m) => [resolve(m.sideA), resolve(m.sideB)]);
-    const used = pairs.flat(); if (new Set(used).size !== used.length) throw bad('A player/team is used in more than one slot');
+    // Every round up to the Final can be defined; rounds can be skipped (e.g. no QF). Tokens: A1 / X1 (pool places),
+    // W:QF1 (winner of a fixture), BL:QF (best remaining loser of a stage; BL2:QF = second best).
+    const cfg = ev.bracketConfig, ORDER = ['QF', 'SF', 'F'], team = ev.type === 'team';
+    let stages = (cfg.stages || ORDER.slice(Math.max(0, ORDER.indexOf(cfg.startRound || 'QF')))).filter((s) => ORDER.includes(s));
+    stages = ORDER.filter((s) => s === 'F' || stages.includes(s));
+    const defs = { ...(cfg.rounds || {}) }; if (!defs[stages[0]] && cfg.matchups) defs[stages[0]] = cfg.matchups;
     db.matches = db.matches.filter((m) => !(m.eventId === ev.id && m.stage !== 'POOL'));
     db.ties = db.ties.filter((t) => !(t.eventId === ev.id && t.stage !== 'POOL'));
-    let prev = null, cnt = count, round = 0;
-    while (cnt >= 1) {
-      const stage = E.stageName(cnt), cur = [];
-      for (let i = 0; i < cnt; i++) {
-        const label = stage === 'F' ? 'F' : stage + (i + 1);
-        if (round === 0) cur.push(mkNode(ev, { stage, label, round: 1, a: pairs[i][0], b: pairs[i][1] }));
-        else {
-          const node = mkNode(ev, { stage, label, round: round + 1 }); cur.push(node);
-          [0, 1].forEach((j) => {
-            const child = prev[2 * i + j], side = j ? 'B' : 'A';
-            child.feeds = { kind: ev.type === 'team' ? 'tie' : 'match', id: node.id, side }; node['ph' + side] = `Winner of ${child.label}`;
-            if (ev.type !== 'team') node['side' + side].placeholder = node['ph' + side]; else db.matches.filter((m) => m.tieId === node.id).forEach((m) => { m['side' + side].placeholder = node['ph' + side]; });
-          });
-        }
+    const parse = (tok) => {
+      const s = String(tok || '').trim().toUpperCase(); let m;
+      if ((m = s.match(/^W:(\w+)$/))) return { kind: 'W', label: m[1] };
+      if ((m = s.match(/^BL(\d*):(\w+)$/))) return { kind: 'BL', rank: +(m[1] || 1), stage: m[2] };
+      return { kind: 'E', id: resolve(s) };
+    };
+    const setPh = (node, side, text) => {
+      node['ph' + side] = text;
+      if (team) db.matches.filter((m) => m.tieId === node.id).forEach((m) => { m['side' + side].placeholder = text; }); else node['side' + side].placeholder = text;
+    };
+    const used = new Set(), byLabel = {}, doneStages = new Set(); let prev = [];
+    stages.forEach((stage, si) => {
+      let fx = defs[stage];
+      if (!fx?.length) {
+        const cnt = stage === 'F' ? 1 : 2;
+        if (si === 0 || prev.length !== 2 * cnt) throw bad(`Define the ${stage} fixtures`);
+        fx = Array.from({ length: cnt }, (_, i) => ({ sideA: 'W:' + prev[2 * i].label, sideB: 'W:' + prev[2 * i + 1].label }));
       }
-      prev = cur; cnt /= 2; round++;
-    }
+      if (fx.length > 8 || (stage === 'F' && fx.length !== 1)) throw bad(stage === 'F' ? 'The Final has exactly one fixture' : 'Define 1 to 8 fixtures per round');
+      const cur = fx.map((f, i) => {
+        const label = stage === 'F' ? 'F' : stage + (i + 1), sides = [f.sideA, f.sideB].map(parse);
+        sides.forEach((s) => { if (s.kind === 'E') { if (used.has(s.id)) throw bad('A player/team is used in more than one slot'); used.add(s.id); } });
+        const node = mkNode(ev, { stage, label, round: si + 1, a: sides[0].id, b: sides[1].id });
+        sides.forEach((s, j) => {
+          const side = j ? 'B' : 'A';
+          if (s.kind === 'W') {
+            const child = byLabel[s.label]; if (!child) throw bad(`${s.label} is not an earlier fixture (needed by ${label})`);
+            if (child.feeds) throw bad(`Winner of ${s.label} is used more than once`);
+            child.feeds = { kind: team ? 'tie' : 'match', id: node.id, side }; setPh(node, side, `Winner of ${child.label}`);
+          } else if (s.kind === 'BL') {
+            if (!doneStages.has(s.stage)) throw bad(`${label}: best remaining ${s.stage} team needs ${s.stage} to be an earlier round`);
+            (node.bestLosers ||= []).push({ side, stage: s.stage, rank: s.rank }); setPh(node, side, `Best remaining ${s.stage} team${s.rank > 1 ? ' #' + s.rank : ''}`);
+          }
+        });
+        byLabel[label] = node; return node;
+      });
+      doneStages.add(stage); prev = cur;
+    });
     ev.bracketPublished = false;
     return;
   }
@@ -387,6 +609,21 @@ function advance(node, winEntry) {
   placeEntry(next, f.side, winEntry);
 }
 
+// Fills "best remaining team of stage X" slots once every fixture of that stage has a winner (most wins, then point difference).
+function resolveBestLosers(ev) {
+  const ns = nodesOf(ev), team = ev.type === 'team', ms = db.matches.filter((m) => m.eventId === ev.id), ts = db.ties.filter((t) => t.eventId === ev.id);
+  for (const n of ns) for (const bl of n.bestLosers || []) {
+    const st = ns.filter((x) => x.stage === bl.stage);
+    if (!st.length || st.some((x) => !x.winner)) continue;
+    const losers = st.map((x) => { const a = team ? x.entryAId : x.sideA.entryId, b = team ? x.entryBId : x.sideB.entryId; return x.winner === 'A' ? b : a; });
+    const units = [...db.pools.filter((p) => p.eventId === ev.id).flatMap((p) => E.poolUnits(ev, p.id, ms, ts)), ...E.poolUnits(ev, null, ms, ts)];
+    const pick = E.standings(losers, units, { team, order: ['wins', 'pointDiff', 'lots'] })[bl.rank - 1]; if (!pick) continue;
+    const cur = team ? n['entry' + bl.side + 'Id'] : n['side' + bl.side].entryId;
+    if (cur === pick.id || (cur && (STARTED.includes(n.state) || db.matches.some((m) => m.tieId === n.id && STARTED.includes(m.state))))) continue;
+    placeEntry(n, bl.side, pick.id);
+  }
+}
+
 function updateTie(t) {
   const ev = by('events', t.eventId), ms = db.matches.filter((m) => m.tieId === t.id);
   const wins = { A: 0, B: 0 }; ms.forEach((m) => { if (m.state === 'Confirmed') wins[m.winner]++; });
@@ -414,13 +651,13 @@ function updateTie(t) {
 }
 function setTieWinner(t, w) {
   t.winner = w; t.state = 'Completed'; t.needsDecision = false;
-  advance(t, w === 'A' ? t.entryAId : t.entryBId);
+  advance(t, w === 'A' ? t.entryAId : t.entryBId); resolveBestLosers(by('events', t.eventId));
   if (t.stage === 'F') by('events', t.eventId).status = 'Completed';
 }
 
 function afterConfirm(m) {
   if (m.tieId) return updateTie(by('ties', m.tieId));
-  advance(m, m.winner === 'A' ? m.sideA.entryId : m.sideB.entryId);
+  advance(m, m.winner === 'A' ? m.sideA.entryId : m.sideB.entryId); resolveBestLosers(by('events', m.eventId));
   if (m.stage === 'F') by('events', m.eventId).status = 'Completed';
 }
 function confirmMatch(m) {
@@ -490,9 +727,9 @@ route('GET', '/api/admin', (c) => {
 });
 
 // --- setup
-route('PUT', '/api/tournament', (c) => { role(c, 'organiser'); tx(['tournaments'], () => { const t = T(), b = c.b; for (const k of ['name', 'venue', 'startDate', 'endDate', 'timezone', 'ruleSetId', 'minRest', 'matchMinutes', 'allowMultiScoring']) if (k in b) t[k] = b[k] === '' ? null : b[k]; if (b.courts) t.courts = [].concat(b.courts).map((s) => String(s).trim()).filter(Boolean); }); });
+route('PUT', '/api/tournament', (c) => { role(c, 'organiser', 'admin'); tx(['tournaments'], () => { const t = T(), b = c.b; for (const k of ['name', 'venue', 'startDate', 'endDate', 'timezone', 'ruleSetId', 'minRest', 'matchMinutes', 'allowMultiScoring']) if (k in b) t[k] = b[k] === '' ? null : b[k]; if (b.courts) t.courts = [].concat(b.courts).map((s) => String(s).trim()).filter(Boolean); }); });
 route('POST', '/api/rulesets', (c) => {
-  role(c, 'organiser'); const b = c.b;
+  role(c, 'organiser', 'admin'); const b = c.b;
   if (![1, 3, 5].includes(+b.games)) throw bad('games must be 1, 3 or 5');
   if (!(+b.points > 0)) throw bad('points must be positive');
   return tx(['ruleSets'], () => { const r = { id: nextId('RS'), name: String(b.name || 'Custom'), games: +b.games, points: +b.points, deuce: !!b.deuce, cap: +b.cap || +b.points, intervalAt: +b.intervalAt || 0, breakSec: +b.breakSec || 0, changeEndsAt: +b.changeEndsAt || 0 }; db.ruleSets.push(r); return r; });
@@ -511,16 +748,22 @@ function eventFields(b) {
   }
   return f;
 }
-route('POST', '/api/events', (c) => { role(c, 'organiser'); const f = eventFields(c.b); return tx(['events'], () => { const ev = { id: nextId('E'), tournamentId: T().id, status: 'Draft', bracketPublished: false, ...f }; db.events.push(ev); return ev; }); });
+route('POST', '/api/events', async (c) => { 
+  role(c, 'organiser', 'admin'); 
+  const f = eventFields(c.b); 
+  const ev = await tx(['events'], () => { const e = { id: nextId('E'), tournamentId: T().id, status: 'Draft', bracketPublished: false, ...f }; db.events.push(e); return e; }); 
+  await syncToOCI('events');
+  return ev; 
+});
 route('PATCH', '/api/events/:id', (c) => {
-  role(c, 'organiser'); const ev = must('events', c.p.id, 'Event');
+  role(c, 'organiser', 'admin'); const ev = must('events', c.p.id, 'Event');
   // Allow bracketConfig changes even after event has started (needed for knockout bracket setup)
   const isOnlyBracketConfig = Object.keys(c.b).length === 1 && 'bracketConfig' in c.b;
   if (eventStarted(ev) && !isOnlyBracketConfig) throw bad('Event has started; settings are locked');
   const f = eventFields({ ...ev, ...c.b }); return tx(['events'], () => Object.assign(ev, f));
 });
-route('POST', '/api/events/:id/status', (c) => { role(c, 'organiser'); const ev = must('events', c.p.id, 'Event'); if (!['Draft', 'Running', 'Completed'].includes(c.b.status)) throw bad('Bad status'); tx(['events'], () => { ev.status = c.b.status; }); });
-route('POST', '/api/events/:id/stage-rules', (c) => { role(c, 'organiser'); const ev = must('events', c.p.id, 'Event'); tx(['events'], () => { ev.ruleSetId = c.b.ruleSetId || null; ev.stageRules = c.b.stageRules || {}; }); });
+route('POST', '/api/events/:id/status', (c) => { role(c, 'organiser', 'admin'); const ev = must('events', c.p.id, 'Event'); if (!['Draft', 'Running', 'Completed'].includes(c.b.status)) throw bad('Bad status'); tx(['events'], () => { ev.status = c.b.status; }); });
+route('POST', '/api/events/:id/stage-rules', (c) => { role(c, 'organiser', 'admin'); const ev = must('events', c.p.id, 'Event'); tx(['events'], () => { ev.ruleSetId = c.b.ruleSetId || null; ev.stageRules = c.b.stageRules || {}; }); });
 
 function refsTo(coll, id) {
   const out = [];
@@ -531,22 +774,24 @@ function del(coll, id, what) {
   const refs = refsTo(coll, id); if (refs.length) throw new HttpError(409, `${what} is referenced by other records`, { refs });
   tx([coll], () => { db[coll] = db[coll].filter((x) => x.id !== id); });
 }
-route('DELETE', '/api/players/:id', (c) => { role(c, 'organiser'); must('players', c.p.id, 'Player'); del('players', c.p.id, 'Player'); });
+route('DELETE', '/api/players/:id', (c) => { role(c, 'organiser', 'admin'); must('players', c.p.id, 'Player'); del('players', c.p.id, 'Player'); });
 
 // --- teams
-route('POST', '/api/teams', (c) => {
-  role(c, 'organiser');
+route('POST', '/api/teams', async (c) => {
+  role(c, 'organiser', 'admin');
   if (!c.b.name || !c.b.playerIds) throw bad('name and playerIds required');
   const men = c.b.playerIds.filter((pid) => db.players.find((p) => p.id === pid && p.gender === 'M')).length;
   const women = c.b.playerIds.filter((pid) => db.players.find((p) => p.id === pid && p.gender === 'F')).length;
-  return tx(['teams'], () => {
-    const t = { id: nextId('TM'), name: String(c.b.name), playerIds: c.b.playerIds, captainId: c.b.captainId || null, men, women, createdAt: now() };
-    db.teams.push(t);
-    return t;
+  const t = await tx(['teams'], () => {
+    const team = { id: nextId('TM'), name: String(c.b.name), playerIds: c.b.playerIds, captainId: c.b.captainId || null, men, women, createdAt: now() };
+    db.teams.push(team);
+    return team;
   });
+  await syncToOCI('teams');
+  return t;
 });
 route('PATCH', '/api/teams/:id', (c) => {
-  role(c, 'organiser'); const t = must('teams', c.p.id, 'Team');
+  role(c, 'organiser', 'admin'); const t = must('teams', c.p.id, 'Team');
   return tx(['teams'], () => {
     if (c.b.name) t.name = String(c.b.name);
     if (c.b.playerIds) {
@@ -557,33 +802,58 @@ route('PATCH', '/api/teams/:id', (c) => {
     if ('captainId' in c.b) t.captainId = c.b.captainId || null;
   });
 });
-route('DELETE', '/api/teams/:id', (c) => { role(c, 'organiser'); must('teams', c.p.id, 'Team'); del('teams', c.p.id, 'Team'); });
+route('DELETE', '/api/teams/:id', (c) => { role(c, 'organiser', 'admin'); must('teams', c.p.id, 'Team'); del('teams', c.p.id, 'Team'); });
 route('GET', '/api/teams', (c) => { return db.teams.map(({ id, name }) => ({ id, name })); });
 route('GET', '/api/rule-sets', (c) => { return db.ruleSets; });
-route('POST', '/api/rule-sets', (c) => { role(c, 'organiser'); const rs = c.b; rs.id = nextId('RS'); rs.builtin = false; db.ruleSets.push(rs); return rs; });
-route('PUT', '/api/rule-sets/:id', (c) => { role(c, 'organiser'); const rs = must('ruleSets', c.p.id, 'RuleSet'); if (rs.builtin) throw bad('Cannot edit built-in rule sets'); Object.assign(rs, { name: c.b.name, games: c.b.games, points: c.b.points, cap: c.b.cap, intervalAt: c.b.intervalAt, breakSec: c.b.breakSec, changeEndsAt: c.b.changeEndsAt, deuce: c.b.deuce }); return rs; });
-route('DELETE', '/api/rule-sets/:id', (c) => { role(c, 'organiser'); const rs = must('ruleSets', c.p.id, 'RuleSet'); if (rs.builtin) throw bad('Cannot delete built-in rule sets'); del('ruleSets', c.p.id, 'RuleSet'); });
+route('POST', '/api/rule-sets', async (c) => { 
+  role(c, 'organiser', 'admin'); 
+  const rs = c.b; rs.id = nextId('RS'); rs.builtin = false; db.ruleSets.push(rs); 
+  await syncToOCI('ruleSets');
+  return rs; 
+});
+route('PUT', '/api/rule-sets/:id', async (c) => { 
+  role(c, 'organiser', 'admin'); 
+  const rs = must('ruleSets', c.p.id, 'RuleSet'); 
+  if (rs.builtin) throw bad('Cannot edit built-in rule sets'); 
+  Object.assign(rs, { name: c.b.name, games: c.b.games, points: c.b.points, cap: c.b.cap, intervalAt: c.b.intervalAt, breakSec: c.b.breakSec, changeEndsAt: c.b.changeEndsAt, deuce: c.b.deuce }); 
+  await syncToOCI('ruleSets');
+  return rs; 
+});
+route('DELETE', '/api/rule-sets/:id', async (c) => { 
+  role(c, 'organiser', 'admin'); 
+  const rs = must('ruleSets', c.p.id, 'RuleSet'); 
+  if (rs.builtin) throw bad('Cannot delete built-in rule sets'); 
+  del('ruleSets', c.p.id, 'RuleSet'); 
+  await syncToOCI('ruleSets');
+});
 
 route('DELETE', '/api/entries/:id', (c) => {
-  role(c, 'organiser'); const e = must('entries', c.p.id, 'Entry');
+  role(c, 'organiser', 'admin'); const e = must('entries', c.p.id, 'Entry');
   const refs = refsTo('entries', e.id).filter((r) => !r.startsWith('pools:'));
   if (refs.length) throw new HttpError(409, 'Entry has scheduled matches', { refs });
   tx(['entries', 'pools'], () => { db.pools.forEach((p) => { p.entryIds = p.entryIds.filter((x) => x !== e.id); }); db.entries = db.entries.filter((x) => x.id !== e.id); });
 });
 route('DELETE', '/api/events/:id', (c) => {
-  role(c, 'organiser'); const ev = must('events', c.p.id, 'Event');
+  role(c, 'organiser', 'admin'); const ev = must('events', c.p.id, 'Event');
   if (eventStarted(ev) || nodesOf(ev).length || db.entries.some((e) => e.eventId === ev.id)) throw new HttpError(409, 'Remove the event entries and fixtures first');
   tx(['events', 'pools'], () => { db.pools = db.pools.filter((p) => p.eventId !== ev.id); db.events = db.events.filter((e) => e.id !== ev.id); });
 });
 
 // --- players & entries
-route('POST', '/api/players/import', (c) => { role(c, 'organiser'); return importPlayers(c.b.rows || [], !!c.b.commit); });
-route('POST', '/api/events/:id/entries/import', (c) => { role(c, 'organiser'); return importEntries(must('events', c.p.id, 'Event'), c.b.rows || [], !!c.b.commit); });
-route('PATCH', '/api/entries/:id', (c) => { role(c, 'organiser'); const e = must('entries', c.p.id, 'Entry'); tx(['entries'], () => { if ('seed' in c.b) e.seed = c.b.seed ? +c.b.seed : null; if (c.b.name) e.name = String(c.b.name); }); });
+route('POST', '/api/players/import', async (c) => { 
+  role(c, 'organiser', 'admin'); 
+  const result = importPlayers(c.b.rows || [], !!c.b.commit); 
+  if (c.b.commit) {
+    await syncToOCI('players');
+  }
+  return result; 
+});
+route('POST', '/api/events/:id/entries/import', (c) => { role(c, 'organiser', 'admin'); return importEntries(must('events', c.p.id, 'Event'), c.b.rows || [], !!c.b.commit); });
+route('PATCH', '/api/entries/:id', (c) => { role(c, 'organiser', 'admin'); const e = must('entries', c.p.id, 'Entry'); tx(['entries'], () => { if ('seed' in c.b) e.seed = c.b.seed ? +c.b.seed : null; if (c.b.name) e.name = String(c.b.name); }); });
 
 // --- pools / fixtures / bracket
 route('POST', '/api/events/:id/pools', (c) => {
-  role(c, 'organiser'); const ev = must('events', c.p.id, 'Event');
+  role(c, 'organiser', 'admin'); const ev = must('events', c.p.id, 'Event');
   if (eventStarted(ev) && !c.b.reason) throw bad('Pools are locked once play starts; an organiser override reason is required');
   const n = +c.b.count; if (!(n >= 1 && n <= 26)) throw bad('count must be 1-26');
   tx(['pools', 'entries', 'matches', 'ties'], () => {
@@ -592,29 +862,29 @@ route('POST', '/api/events/:id/pools', (c) => {
   });
 });
 route('POST', '/api/events/:id/pools/add', (c) => {
-  role(c, 'organiser'); const ev = must('events', c.p.id, 'Event');
+  role(c, 'organiser', 'admin'); const ev = must('events', c.p.id, 'Event');
   if (eventStarted(ev) && !c.b.reason) throw bad('Pools are locked once play starts; an organiser override reason is required');
   const used = new Set(db.pools.filter((p) => p.eventId === ev.id).map((p) => p.name)), letter = Array.from({ length: 26 }, (_, i) => String.fromCharCode(65 + i)).find((l) => !used.has('Pool ' + l));
   if (!letter) throw bad('At most 26 pools');
   return tx(['pools'], () => { const p = { id: nextId('PL'), eventId: ev.id, name: 'Pool ' + letter, entryIds: [], qualifiers: ev.qualifiersPerPool || 2, lots: [] }; db.pools.push(p); if (c.b.reason) audit(c.u, 'event', ev.id, c.b.reason, 'pool added'); return p; });
 });
 route('DELETE', '/api/pools/:id', (c) => {
-  role(c, 'organiser'); const p = must('pools', c.p.id, 'Pool'), ev = by('events', p.eventId);
+  role(c, 'organiser', 'admin'); const p = must('pools', c.p.id, 'Pool'), ev = by('events', p.eventId);
   if (eventStarted(ev) && !c.b?.reason) throw bad('Pools are locked once play starts; an organiser override reason is required');
   if (nodesOf(ev).some((n) => n.poolId === p.id) || db.matches.some((m) => m.poolId === p.id)) throw bad('This pool has fixtures; delete the fixtures first');
   tx(['pools', 'entries'], () => { db.entries.forEach((e) => { if (e.poolId === p.id) e.poolId = null; }); db.pools = db.pools.filter((x) => x.id !== p.id); });
 });
 route('POST', '/api/pools/move', (c) => {
-  role(c, 'organiser'); const e = must('entries', c.b.entryId, 'Entry'), ev = by('events', e.eventId);
+  role(c, 'organiser', 'admin'); const e = must('entries', c.b.entryId, 'Entry'), ev = by('events', e.eventId);
   if (eventStarted(ev) && !c.b.reason) throw bad('Pools are locked once play starts; an organiser override reason is required');
   if (nodesOf(ev).some((n) => n.stage === 'POOL' && (n.sideA ? [n.sideA.entryId, n.sideB.entryId] : [n.entryAId, n.entryBId]).includes(e.id))) throw bad('Entry already has fixtures; re-create pools or regenerate fixtures');
   tx(['pools', 'entries'], () => { db.pools.filter((p) => p.eventId === ev.id).forEach((p) => { p.entryIds = p.entryIds.filter((x) => x !== e.id); }); e.poolId = c.b.poolId || null; if (e.poolId) must('pools', e.poolId).entryIds.push(e.id); if (c.b.reason) audit(c.u, 'entry', e.id, c.b.reason, 'pool move'); });
 });
-route('PATCH', '/api/pools/:id', (c) => { role(c, 'organiser'); const p = must('pools', c.p.id, 'Pool'); tx(['pools'], () => { if (c.b.qualifiers != null) p.qualifiers = +c.b.qualifiers; if (c.b.lots) p.lots = c.b.lots; if (c.b.name) p.name = c.b.name; }); });
-route('POST', '/api/events/:id/fixtures', (c) => { role(c, 'organiser'); const ev = must('events', c.p.id, 'Event'); tx(['matches', 'ties'], () => generateFixtures(ev)); });
-route('DELETE', '/api/events/:id/fixtures', (c) => { role(c, 'organiser'); const ev = must('events', c.p.id, 'Event'); tx(['matches', 'ties'], () => { db.matches = db.matches.filter((m) => !(m.eventId === ev.id && m.stage === 'POOL')); db.ties = db.ties.filter((t) => !(t.eventId === ev.id && t.stage === 'POOL')); }); });
+route('PATCH', '/api/pools/:id', (c) => { role(c, 'organiser', 'admin'); const p = must('pools', c.p.id, 'Pool'); tx(['pools'], () => { if (c.b.qualifiers != null) p.qualifiers = +c.b.qualifiers; if (c.b.lots) p.lots = c.b.lots; if (c.b.name) p.name = c.b.name; }); });
+route('POST', '/api/events/:id/fixtures', (c) => { role(c, 'organiser', 'admin'); const ev = must('events', c.p.id, 'Event'); tx(['matches', 'ties'], () => generateFixtures(ev)); });
+route('DELETE', '/api/events/:id/fixtures', (c) => { role(c, 'organiser', 'admin'); const ev = must('events', c.p.id, 'Event'); tx(['matches', 'ties'], () => { const gone = new Set(db.ties.filter((t) => t.eventId === ev.id && t.stage === 'POOL').map((t) => t.id)); db.matches = db.matches.filter((m) => !(m.eventId === ev.id && (m.stage === 'POOL' || gone.has(m.tieId)))); db.ties = db.ties.filter((t) => !gone.has(t.id)); }); });
 route('POST', '/api/events/:id/reset-matches', (c) => {
-  role(c, 'organiser'); const ev = must('events', c.p.id, 'Event');
+  role(c, 'organiser', 'admin'); const ev = must('events', c.p.id, 'Event');
   tx(['matches', 'ties', 'events', 'lineups', 'auditLog'], () => {
     const gone = db.matches.filter((m) => m.eventId === ev.id && m.stage !== 'POOL');
     db.matches = db.matches.filter((m) => !(m.eventId === ev.id && m.stage !== 'POOL'));
@@ -633,14 +903,14 @@ route('POST', '/api/events/:id/reset-matches', (c) => {
   broadcast({ t: 'all' });
 });
 route('POST', '/api/events/:id/bracket', (c) => {
-  role(c, 'organiser'); const ev = must('events', c.p.id, 'Event');
+  role(c, 'organiser', 'admin'); const ev = must('events', c.p.id, 'Event');
   if (ev.bracketPublished && eventStarted(ev) && db.matches.some((m) => m.eventId === ev.id && m.stage !== 'POOL' && STARTED.includes(m.state))) throw bad('Knockout has started');
   tx(['matches', 'ties', 'events'], () => buildBracket(ev, c.b.perPool != null && c.b.perPool !== '' ? +c.b.perPool : null, +c.b.extra || 0));
 });
-route('POST', '/api/events/:id/bracket/publish', (c) => { role(c, 'organiser'); const ev = must('events', c.p.id, 'Event'); tx(['events'], () => { ev.bracketPublished = true; }); });
-route('POST', '/api/events/:id/bracket/unpublish', (c) => { role(c, 'organiser'); const ev = must('events', c.p.id, 'Event'); tx(['events'], () => { ev.bracketPublished = false; }); });
+route('POST', '/api/events/:id/bracket/publish', (c) => { role(c, 'organiser', 'admin'); const ev = must('events', c.p.id, 'Event'); tx(['events'], () => { ev.bracketPublished = true; }); });
+route('POST', '/api/events/:id/bracket/unpublish', (c) => { role(c, 'organiser', 'admin'); const ev = must('events', c.p.id, 'Event'); tx(['events'], () => { ev.bracketPublished = false; }); });
 route('PATCH', '/api/schedule/:kind/:id', (c) => {
-  role(c, 'organiser'); const kind = c.p.kind, node = must(kind === 'tie' ? 'ties' : 'matches', c.p.id, kind);
+  role(c, 'organiser', 'admin'); const kind = c.p.kind, node = must(kind === 'tie' ? 'ties' : 'matches', c.p.id, kind);
   const b = c.b; let warnings = [];
   tx(['matches', 'ties'], () => {
     const apply = (n) => { for (const k of ['court', 'time', 'refereeId']) if (k in b) n[k] = b[k] || null; };
@@ -650,11 +920,11 @@ route('PATCH', '/api/schedule/:kind/:id', (c) => {
   });
   return { warnings };
 });
-route('POST', '/api/ties/:id/winner', (c) => { role(c, 'organiser'); const t = must('ties', c.p.id, 'Tie'); if (!t.needsDecision) throw bad('Tie does not need a decision'); tx(['ties', 'events', 'matches', 'auditLog'], () => { setTieWinner(t, c.b.winner === 'B' ? 'B' : 'A'); audit(c.u, 'tie', t.id, c.b.reason, 'tie decided by organiser'); }); });
+route('POST', '/api/ties/:id/winner', (c) => { role(c, 'organiser', 'admin'); const t = must('ties', c.p.id, 'Tie'); if (!t.needsDecision) throw bad('Tie does not need a decision'); tx(['ties', 'events', 'matches', 'auditLog'], () => { setTieWinner(t, c.b.winner === 'B' ? 'B' : 'A'); audit(c.u, 'tie', t.id, c.b.reason, 'tie decided by organiser'); }); });
 
 // --- users / demo
 route('POST', '/api/users', (c) => {
-  role(c, 'organiser'); const b = c.b;
+  role(c, 'organiser', 'admin'); const b = c.b;
   if (!/^[\w.-]{3,}$/.test(b.username || '')) throw bad('username: at least 3 letters/digits');
   if (String(b.password || '').length < 4) throw bad('password: at least 4 characters');
   if (!['organiser', 'referee', 'captain'].includes(b.role)) throw bad('bad role');
@@ -662,7 +932,19 @@ route('POST', '/api/users', (c) => {
   if (b.role === 'captain' && !by('entries', b.entryId)) throw bad('captain needs a team entry');
   tx(['users'], () => db.users.push({ id: nextId('U'), username: b.username, role: b.role, name: b.name || b.username, entryId: b.role === 'captain' ? b.entryId : null, ...hashPw(b.password) }));
 });
-route('DELETE', '/api/users/:id', (c) => { role(c, 'organiser'); if (c.p.id === c.u.id) throw bad('Cannot delete yourself'); must('users', c.p.id, 'User'); del('users', c.p.id, 'User'); });
+route('DELETE', '/api/users/:id', (c) => { role(c, 'organiser', 'admin'); if (c.p.id === c.u.id) throw bad('Cannot delete yourself'); must('users', c.p.id, 'User'); del('users', c.p.id, 'User'); });
+route('POST', '/api/users/reset-passwords', (c) => {
+  role(c, 'organiser', 'admin');
+  tx(['users', 'auditLog'], () => {
+    for (const u of db.users) {
+      const { salt, hash } = hashPw(DEFAULT_PASSWORD);
+      u.salt = salt;
+      u.hash = hash;
+    }
+    audit(c.u, 'users', null, `Reset all passwords to ${DEFAULT_PASSWORD}`, 'password reset');
+  });
+  return { success: true, count: db.users.length };
+});
 
 // --- match flow
 const getMatch = (id) => must('matches', id, 'Match');
@@ -680,7 +962,7 @@ const nextLevelStarted = (m) => {
 };
 
 route('POST', '/api/matches/:id/start', (c) => {
-  role(c, 'referee', 'organiser'); const m = getMatch(c.p.id), b = c.b;
+  role(c, 'referee', 'organiser', 'admin'); const m = getMatch(c.p.id), b = c.b;
   const ev = by('events', m.eventId);
   if (m.stage === 'POOL' && ev.bracketPublished && !c.b.reason) throw bad('Pool matches are locked once the bracket is published; an organiser override reason is required');
   if (nextLevelStarted(m) && !c.b.reason) throw bad('Matches in this stage are locked because the next knockout level has already started; an organiser override reason is required');
@@ -699,7 +981,7 @@ route('POST', '/api/matches/:id/start', (c) => {
   });
 });
 route('POST', '/api/matches/:id/quick-result', (c) => {
-  role(c, 'referee', 'organiser'); const m = getMatch(c.p.id), ev = by('events', m.eventId);
+  role(c, 'referee', 'organiser', 'admin'); const m = getMatch(c.p.id), ev = by('events', m.eventId);
   if (m.stage === 'POOL' && ev.bracketPublished && !c.b.reason) throw bad('Pool matches are locked once the bracket is published');
   if (nextLevelStarted(m) && !c.b.reason) throw bad('Matches in this stage are locked because the next knockout level has already started; an organiser override reason is required');
   if (!['Ready', 'In progress', 'Suspended', 'Completed'].includes(m.state)) throw bad(`Cannot generate a result (${m.state})`);
@@ -722,7 +1004,7 @@ route('POST', '/api/matches/:id/quick-result', (c) => {
   return out;
 });
 route('PUT', '/api/matches/:id/rallies', (c) => {
-  role(c, 'referee', 'organiser'); const m = getMatch(c.p.id), org = isOrg(c);
+  role(c, 'referee', 'organiser', 'admin'); const m = getMatch(c.p.id), org = isOrg(c);
   if (!m.setup) throw bad('Match not started');
   if (m.state === 'Confirmed' || (!isScorer(c, m) && org)) { if (!org) throw forbid('Match already confirmed'); if (!c.b.reason) throw bad('A reason is required for corrections'); }
   const rallies = (c.b.rallies || []).filter((r) => r && (r.s === 'A' || r.s === 'B')).map((r) => ({ s: r.s, t: +r.t || Date.now() }));
@@ -739,23 +1021,23 @@ route('PUT', '/api/matches/:id/rallies', (c) => {
   return { used: r.used, state: m.state, live: m.live };
 }, { quiet: true });
 route('POST', '/api/matches/:id/confirm', (c) => {
-  role(c, 'referee', 'organiser'); const m = getMatch(c.p.id);
+  role(c, 'referee', 'organiser', 'admin'); const m = getMatch(c.p.id);
   if (m.state !== 'Completed') throw bad('Match is not completed');
   tx(['matches', 'ties', 'events', 'auditLog'], () => { confirmMatch(m); audit(c.u, 'match', m.id, null, 'confirmed'); });
 });
-route('POST', '/api/matches/:id/suspend', (c) => { role(c, 'referee', 'organiser'); const m = getMatch(c.p.id); if (m.state !== 'In progress') throw bad('Not in progress'); tx(['matches'], () => { m.state = 'Suspended'; }); });
+route('POST', '/api/matches/:id/suspend', (c) => { role(c, 'referee', 'organiser', 'admin'); const m = getMatch(c.p.id); if (m.state !== 'In progress') throw bad('Not in progress'); tx(['matches'], () => { m.state = 'Suspended'; }); });
 route('POST', '/api/matches/:id/handover', (c) => {
-  role(c, 'referee', 'organiser'); const m = getMatch(c.p.id); if (!isScorer(c, m)) throw forbid('Only the scorer can hand over');
+  role(c, 'referee', 'organiser', 'admin'); const m = getMatch(c.p.id); if (!isScorer(c, m)) throw forbid('Only the scorer can hand over');
   const to = must('users', c.b.toUserId, 'Referee'); if (to.role !== 'referee') throw bad('Target must be a referee');
   tx(['matches', 'auditLog'], () => { m.scorerId = to.id; m.scorerName = to.name; audit(c.u, 'match', m.id, `handed over to ${to.name}`, 'handover'); });
 });
-route('POST', '/api/matches/:id/release', (c) => { role(c, 'organiser'); const m = getMatch(c.p.id); tx(['matches', 'auditLog'], () => { audit(c.u, 'match', m.id, c.b.reason || `released from ${m.scorerName}`, 'lock released'); m.scorerId = null; m.scorerName = null; if (['In progress', 'Suspended'].includes(m.state)) m.state = 'Ready'; if (m.state === 'Ready') m.setup = null; }); });
+route('POST', '/api/matches/:id/release', (c) => { role(c, 'organiser', 'admin'); const m = getMatch(c.p.id); tx(['matches', 'auditLog'], () => { audit(c.u, 'match', m.id, c.b.reason || `released from ${m.scorerName}`, 'lock released'); m.scorerId = null; m.scorerName = null; if (['In progress', 'Suspended'].includes(m.state)) m.state = 'Ready'; if (m.state === 'Ready') m.setup = null; }); });
 route('POST', '/api/matches/:id/incident', (c) => {
-  role(c, 'referee', 'organiser'); const m = getMatch(c.p.id);
+  role(c, 'referee', 'organiser', 'admin'); const m = getMatch(c.p.id);
   tx(['matches'], () => m.incidents.push({ type: String(c.b.type || 'note'), side: c.b.side || null, note: c.b.note || null, score: m.live?.score || null, t: now() }));
 }, { quiet: true });
 route('POST', '/api/matches/:id/end', (c) => {
-  role(c, 'referee', 'organiser'); const m = getMatch(c.p.id), org = isOrg(c), type = c.b.type;
+  role(c, 'referee', 'organiser', 'admin'); const m = getMatch(c.p.id), org = isOrg(c), type = c.b.type;
   if (!['walkover', 'retired', 'disqualified', 'forfeited'].includes(type)) throw bad('Bad type');
   if (!['A', 'B'].includes(c.b.winner)) throw bad('winner must be A or B');
   if (m.state === 'Confirmed') throw bad('Already confirmed');
@@ -768,7 +1050,7 @@ route('POST', '/api/matches/:id/end', (c) => {
   });
 });
 route('POST', '/api/matches/:id/restart', (c) => {
-  role(c, 'referee', 'organiser'); const m = getMatch(c.p.id), org = isOrg(c);
+  role(c, 'referee', 'organiser', 'admin'); const m = getMatch(c.p.id), org = isOrg(c);
   const ev = by('events', m.eventId);
   if (m.stage === 'POOL' && ev.bracketPublished && !c.b.reason) throw bad('Pool matches are locked once the bracket is published; an organiser override reason is required');
   if (nextLevelStarted(m) && !c.b.reason) throw bad('Matches in this stage are locked because the next knockout level has already started; an organiser override reason is required');
@@ -804,8 +1086,8 @@ route('GET', '/api/my/squad', (c) => {
   role(c, 'captain'); const e = must('entries', c.u.entryId, 'Team');
   return { entry: { id: e.id, name: e.name, eventId: e.eventId }, squad: squadOf(e).map(({ id, name, gender }) => ({ id, name, gender })), plan: loadLineup(null, e.id, 'plan') };
 });
-route('GET', '/api/entries/:id/squad', (c) => { role(c, 'organiser'); const e = must('entries', c.p.id, 'Team'); return { squad: squadOf(e).map(({ id, name, gender }) => ({ id, name, gender })) }; });
-route('GET', '/api/entries/:id/plan', (c) => { role(c, 'organiser'); const e = must('entries', c.p.id, 'Team'); const plan = loadLineup(null, e.id, 'plan'); return { slots: plan || {} }; });
+route('GET', '/api/entries/:id/squad', (c) => { role(c, 'organiser', 'admin'); const e = must('entries', c.p.id, 'Team'); return { squad: squadOf(e).map(({ id, name, gender }) => ({ id, name, gender })) }; });
+route('GET', '/api/entries/:id/plan', (c) => { role(c, 'organiser', 'admin'); const e = must('entries', c.p.id, 'Team'); const plan = loadLineup(null, e.id, 'plan'); return { slots: plan || {} }; });
 route('PUT', '/api/entries/:id/plan', (c) => {
   if (c.u && (c.u.role === 'organiser' || c.u.role === 'admin')) {
     const e = must('entries', c.p.id, 'Team');
@@ -843,9 +1125,9 @@ route('PUT', '/api/ties/:id/lineup', (c) => {
   tx(['lineups', 'ties'], () => { storeLineup(t.id, e.id, 'lineup', slots); t.lineupSubmitted[e.id] = true; t.unlocked[e.id] = false; });
   return { warnings: v.warnings };
 });
-route('POST', '/api/ties/:id/unlock', (c) => { role(c, 'organiser'); const t = must('ties', c.p.id, 'Tie'); if (!c.b.reason) throw bad('A reason is required'); tx(['ties', 'auditLog'], () => { t.unlocked[c.b.entryId] = true; audit(c.u, 'tie', t.id, c.b.reason, 'line-up change approved'); }); });
+route('POST', '/api/ties/:id/unlock', (c) => { role(c, 'organiser', 'admin'); const t = must('ties', c.p.id, 'Tie'); if (!c.b.reason) throw bad('A reason is required'); tx(['ties', 'auditLog'], () => { t.unlocked[c.b.entryId] = true; audit(c.u, 'tie', t.id, c.b.reason, 'line-up change approved'); }); });
 route('POST', '/api/ties/:id/create-match', (c) => {
-  role(c, 'organiser', 'referee'); const t = must('ties', c.p.id, 'Tie'), m = db.matches.find((x) => x.tieId === t.id && x.slot === c.b.slot);
+  role(c, 'organiser', 'referee', 'admin'); const t = must('ties', c.p.id, 'Tie'), m = db.matches.find((x) => x.tieId === t.id && x.slot === c.b.slot);
   if (!m) throw nf('Slot not found');
   if (m.state !== 'Scheduled') throw bad('Match already created');
   const A = loadLineup(t.id, t.entryAId), B = loadLineup(t.id, t.entryBId);
@@ -862,7 +1144,7 @@ route('POST', '/api/ties/:id/create-match', (c) => {
   });
 });
 route('POST', '/api/ties/:id/replace', (c) => {
-  role(c, 'organiser'); const t = must('ties', c.p.id, 'Tie'), ev = by('events', t.eventId), { entryId, outPlayerId, inPlayerId, reason } = c.b;
+  role(c, 'organiser', 'admin'); const t = must('ties', c.p.id, 'Tie'), ev = by('events', t.eventId), { entryId, outPlayerId, inPlayerId, reason } = c.b;
   if (!reason) throw bad('A reason is required'); const side = tieSide(t, entryId); if (!side) throw bad('Entry not in tie');
   const e = by('entries', entryId), out = by('players', outPlayerId), inn = must('players', inPlayerId, 'Replacement');
   if (!e.playerIds.includes(outPlayerId)) throw bad('Injured player is not in this squad');
@@ -902,11 +1184,193 @@ function demo() {
   importEntries(tm, teamRows, true);
   tx(['pools', 'entries'], () => { makePools(ms, 2, 'snake'); makePools(tm, 1, 'random'); });
   tx(['matches', 'ties'], () => { generateFixtures(ms); generateFixtures(tm); });
-  tx(['users'], () => db.entries.filter((e) => e.eventId === tm.id).forEach((e, i) => db.users.push({ id: nextId('U'), username: 'captain' + (i + 1), role: 'captain', name: e.name + ' captain', entryId: e.id, ...hashPw('cap123') })));
+  tx(['users'], () => db.entries.filter((e) => e.eventId === tm.id).forEach((e, i) => db.users.push({ id: nextId('U'), username: 'captain' + (i + 1), role: 'captain', name: e.name + ' captain', entryId: e.id, ...hashPw(DEFAULT_PASSWORD) })));
   const courts = T().courts; let i = 0; const base = new Date(); base.setMinutes(0, 0, 0); base.setHours(base.getHours() + 1);
   tx(['matches', 'ties'], () => [...db.matches.filter((m) => !m.tieId), ...db.ties].forEach((n) => { const at = new Date(base.getTime() + Math.floor(i / courts.length) * 40 * 60000); n.court = courts[i % courts.length]; n.time = new Date(at.getTime() - at.getTimezoneOffset() * 60000).toISOString().slice(0, 16); n.refereeId = db.users[1 + (i % 2)].id; if (n.entryAId) db.matches.filter((m) => m.tieId === n.id).forEach((m) => Object.assign(m, { court: n.court, time: n.time, refereeId: n.refereeId })); i++; }));
 }
-route('POST', '/api/demo', (c) => { role(c, 'organiser'); demo(); });
+route('POST', '/api/demo', (c) => { role(c, 'organiser', 'admin'); demo(); });
+
+// ---------------- OCI Storage ----------------
+route('GET', '/api/oci/status', (c) => {
+  role(c, 'admin');
+  return { configured: OCI.isConfigured() };
+});
+
+route('POST', '/api/oci/ensure-folder', (c) => {
+  role(c, 'admin');
+  return OCI.ensureFolder();
+});
+
+route('POST', '/api/oci/save-json', async (c) => {
+  role(c, 'admin');
+  const filename = String(c.b.filename || '').trim();
+  const data = c.b.data;
+  const createLatest = !!c.b.createLatest;
+
+  if (!filename) throw bad('filename is required');
+  if (data === undefined || data === null) throw bad('data is required');
+
+  return await OCI.saveJson(filename, data, createLatest);
+});
+
+route('GET', '/api/oci/load-json', async (c) => {
+  role(c, 'admin');
+  const folderName = String(c.q.get('folderName') || '').trim();
+  const filename = String(c.q.get('filename') || '').trim();
+
+  if (!filename) throw bad('filename is required');
+
+  // OCI.loadJson only takes filename; folder is configured via OCI_PAR_FOLDER
+  try {
+    const data = await OCI.loadJson(filename);
+    return { success: true, folder: folderName || 'default', data };
+  } catch (error) {
+    if (error.message && error.message.includes('File not found')) {
+      throw nf(`File not found: ${filename}`);
+    }
+    throw error;
+  }
+});
+
+route('GET', '/api/oci/list-files', async (c) => {
+  role(c, 'admin');
+  const prefix = String(c.q.get('prefix') || '').trim();
+
+  return await OCI.listFiles(prefix);
+});
+
+route('DELETE', '/api/oci/delete-object', async (c) => {
+  role(c, 'admin');
+  const filename = String(c.b.filename || '').trim();
+
+  if (!filename) throw bad('filename is required');
+
+  return await OCI.deleteObject(filename);
+});
+
+route('POST', '/api/oci/backup', async (c) => {
+  role(c, 'admin');
+  const folderName = String(c.b.folderName || '').trim();
+
+  if (!OCI_ENABLED) {
+    throw new HttpError(400, 'OCI not configured. Set OCI_PAR_URL environment variable.');
+  }
+
+  const backupData = {};
+  for (const [k, f] of Object.entries(FILES)) {
+    backupData[k] = db[k];
+  }
+  backupData.meta = meta;
+
+  // Save individual collection files
+  const manifestFiles = [];
+  for (const [k, f] of Object.entries(FILES)) {
+    try {
+      await OCI.saveJson(`${FILES[k]}.json`, { schemaVersion: SCHEMA, items: db[k] }, false);
+      manifestFiles.push({ name: `${FILES[k]}.json`, type: 'collection', size: JSON.stringify(db[k]).length, lastModified: new Date().toISOString() });
+    } catch (error) {
+      console.error(`Failed to save ${k} to OCI: ${error.message}`);
+    }
+  }
+
+  // Save consolidated backup
+  const result = await OCI.backupAllData(db, meta);
+  
+  // Update manifest with all files
+  await OCI.updateManifest([
+    ...manifestFiles,
+    { name: 'latest/backup.json', type: 'backup', size: JSON.stringify(backupData).length, lastModified: new Date().toISOString() }
+  ]);
+
+  backup(`oci-${now().replace(/[:.]/g, '-')}`);
+  return result;
+});
+
+route('POST', '/api/oci/restore', async (c) => {
+  role(c, 'admin');
+  const folderName = OCI_FOLDER || (c.b.folderName || '').trim();
+  const filename = c.b.filename || null;
+
+  console.log(`Attempting restore from OCI. Folder: ${folderName || '(none)'}, Filename: ${filename}`);
+
+  let backupData;
+  let loadedFrom = '';
+
+  try {
+    backupData = await OCI.restoreAllData(filename);
+    loadedFrom = filename || 'latest/backup.json';
+    console.log('Loaded backup from file:', loadedFrom);
+
+    // Check if backupData is in the expected format
+    if (!backupData || typeof backupData !== 'object') {
+      throw new Error('Invalid backup data type');
+    }
+
+    // Handle corrupted backup (array instead of object)
+    if (Array.isArray(backupData)) {
+      console.log('Backup file is corrupted (array instead of object), trying individual files...');
+      throw new Error('Corrupted backup format');
+    }
+
+    // Ensure backupData has the expected structure
+    if (!backupData.data && !backupData.timestamp) {
+      console.log('Backup file missing required fields, trying individual files...');
+      throw new Error('Invalid backup structure');
+    }
+  } catch (backupError) {
+    console.log('Backup file not found or corrupted, trying to load individual files...', backupError.message);
+    const loadedData = {};
+    let loadedCount = 0;
+
+    for (const [k, f] of Object.entries(FILES)) {
+      try {
+        const data = await OCI.loadJson(`${f}.json`);
+        const items = data.items || data;
+        loadedData[k] = Array.isArray(items) ? items : [];
+        loadedCount++;
+        console.log(`Loaded ${k} from OCI (${loadedData[k].length} items)`);
+      } catch (e) {
+        console.log(`Failed to load ${k}: ${e.message}`);
+      }
+    }
+
+    if (loadedCount === 0) {
+      throw new HttpError(404, 'No data found in OCI to restore. The backup file may be corrupted. Please delete it and create a new backup using "Backup to OCI".');
+    }
+
+    backupData = {
+      timestamp: new Date().toISOString(),
+      data: loadedData,
+      meta: null
+    };
+    loadedFrom = `${loadedCount} individual files`;
+  }
+
+  console.log('Backup data keys:', backupData ? Object.keys(backupData) : 'null');
+  console.log('Backup data.data keys:', backupData.data ? Object.keys(backupData.data) : 'null');
+
+  if (!backupData.data || Object.keys(backupData.data).length === 0) {
+    console.error('Invalid backup format - no data found');
+    throw new HttpError(400, 'No valid data found in the backup. The backup may be corrupted or empty. Please delete the corrupted backup and create a new one.');
+  }
+
+  // Note: Local backup disabled during restore to avoid authentication issues
+  // backup('oci-restore-' + now().replace(/[:.]/g, '-'));
+
+  const names = Object.keys(FILES);
+  tx([...names, 'auditLog'], () => {
+    for (const k of names) {
+      if (k === 'users') continue;
+      if (Array.isArray(backupData.data[k])) db[k] = backupData.data[k];
+    }
+    if (backupData.meta) {
+      Object.assign(meta, backupData.meta);
+    }
+    audit(c.u, 'system', null, `Restored from OCI: ${loadedFrom}`, 'oci restore');
+  });
+
+  return { success: true, timestamp: backupData.timestamp, loadedCollections: Object.keys(backupData.data), loadedFrom };
+});
 
 // ---------------- Server ----------------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml', '.png': 'image/png', '.ico': 'image/x-icon' };
@@ -925,14 +1389,14 @@ const server = http.createServer((req, res) => {
   if (!pn.startsWith('/api/')) return serveStatic(req, res, pn);
   const chunks = []; let size = 0;
   req.on('data', (d) => { size += d.length; if (size > 5e6) req.destroy(); else chunks.push(d); });
-  req.on('end', () => {
+  req.on('end', async () => {
     try {
       const r = routes.find((x) => x.m === req.method && x.re.test(pn)); if (!r) throw nf('No such endpoint');
       const tok = (req.headers.authorization || '').replace(/^Bearer /, '') || url.searchParams.get('token');
       const p = verify(tok); const u = p ? by('users', p.uid) : null;
       let b = {}; if (chunks.length) { try { b = JSON.parse(Buffer.concat(chunks).toString()); } catch { throw bad('Invalid JSON'); } }
       const c = { req, res, u, b, p: r.re.exec(pn).groups || {}, q: url.searchParams, sse: () => { res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' }); res.write(': ok\n\n'); clients.add(res); res.on('close', () => clients.delete(res)); return undefined; } };
-      const out = r.fn(c);
+      const out = await r.fn(c);
       if (pn === '/api/stream') return;
       json(res, 200, out);
       if (req.method !== 'GET' && !r.o.quiet) broadcast({ t: 'all' });
@@ -947,7 +1411,7 @@ setInterval(() => { for (const r of clients) r.write(': ping\n\n'); }, 25000).un
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   server.listen(PORT, '0.0.0.0', () => {
     const ips = Object.values(os.networkInterfaces()).flat().filter((i) => i.family === 'IPv4' && !i.internal).map((i) => `http://${i.address}:${PORT}`);
-    console.log(`Badminton scoring running:\n  http://localhost:${PORT}\n${ips.map((i) => '  ' + i).join('\n')}\nDefault organiser login: admin / admin123`);
+    console.log(`Badminton scoring running:\n  http://localhost:${PORT}\n${ips.map((i) => '  ' + i).join('\n')}\nDefault organiser login: admin / ${DEFAULT_PASSWORD}`);
   });
 }
 export { server, db };

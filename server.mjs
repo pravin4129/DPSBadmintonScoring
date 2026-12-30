@@ -305,6 +305,11 @@ function seed() {
     const mk = (username, pw, role, name) => db.users.push({ id: nextId('U'), username, role, name, ...(({ salt, hash }) => ({ salt, hash }))(hashPw(pw)) });
     mk('admin', DEFAULT_PASSWORD, 'organiser', 'Organiser'); mk('referee1', DEFAULT_PASSWORD, 'referee', 'Referee 1'); mk('referee2', DEFAULT_PASSWORD, 'referee', 'Referee 2');
   }
+  const addUser = (username, role, name, entryId = null) => { if (!db.users.some((u) => u.username === username)) db.users.push({ id: nextId('U'), username, role, name, entryId, ...hashPw(DEFAULT_PASSWORD) }); };
+  const adm = db.users.find((u) => u.username === 'admin'); if (adm) adm.role = 'admin';
+  addUser('organiser', 'organiser', 'Organiser');
+  const seen = new Set();
+  for (const e of db.entries) if (e.teamId && !seen.has(e.teamId)) { seen.add(e.teamId); addUser(e.teamId, 'captain', e.name + ' Captain', e.id); }
   Object.keys(FILES).forEach(saveColl); saveMeta();
 }
 // Initialize from OCI, then seed if needed

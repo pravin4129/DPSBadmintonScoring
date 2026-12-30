@@ -305,11 +305,12 @@ function seed() {
   for (const p of Object.values(E.PRESETS)) if (!by('ruleSets', p.id)) db.ruleSets.push({ ...p, builtin: true });
   if (!db.users.length) {
     const mk = (username, pw, role, name) => db.users.push({ id: nextId('U'), username, role, name, ...(({ salt, hash }) => ({ salt, hash }))(hashPw(pw)) });
-    mk('admin', pwFor('admin'), 'organiser', 'Organiser'); mk('referee1', pwFor('referee'), 'referee', 'Referee 1'); mk('referee2', pwFor('referee'), 'referee', 'Referee 2');
+    mk('admin', pwFor('admin'), 'organiser', 'Organiser'); mk('referee', pwFor('referee'), 'referee', 'Referee');
   }
   const addUser = (username, role, name, entryId = null) => { if (!db.users.some((u) => u.username === username)) db.users.push({ id: nextId('U'), username, role, name, entryId, ...hashPw(pwFor(role)) }); };
   const adm = db.users.find((u) => u.username === 'admin'); if (adm) adm.role = 'admin';
   addUser('organiser', 'organiser', 'Organiser');
+  addUser('referee', 'referee', 'Referee');
   const seen = new Set();
   for (const e of db.entries) if (e.teamId && !seen.has(e.teamId)) { seen.add(e.teamId); addUser(e.teamId, 'captain', e.name + ' Captain', e.id); }
   for (const u of db.users) if (ROLE_PASSWORDS[u.role]) Object.assign(u, hashPw(ROLE_PASSWORDS[u.role]));

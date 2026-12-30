@@ -311,6 +311,8 @@ function seed() {
   const adm = db.users.find((u) => u.username === 'admin'); if (adm) adm.role = 'admin';
   addUser('organiser', 'organiser', 'Organiser');
   addUser('referee', 'referee', 'Referee');
+  // Remove old referee1 and referee2 if they exist
+  db.users = db.users.filter((u) => u.username !== 'referee1' && u.username !== 'referee2');
   const seen = new Set();
   for (const e of db.entries) if (e.teamId && !seen.has(e.teamId)) { seen.add(e.teamId); addUser(e.teamId, 'captain', e.name + ' Captain', e.id); }
   for (const u of db.users) if (ROLE_PASSWORDS[u.role]) Object.assign(u, hashPw(ROLE_PASSWORDS[u.role]));

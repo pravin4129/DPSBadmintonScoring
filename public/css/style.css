@@ -317,7 +317,7 @@ label.chk input { min-height: auto; }
 #toast.show { opacity: 1; transform: translate(-50%, 0); } #toast.err { background: var(--red); }
 dialog { border: 0; border-radius: 12px; padding: 16px; max-width: 94vw; width: 420px; }
 dialog::backdrop { background: rgba(0, 0, 0, .45); }
-@media (max-width: 600px) { .sb .big { font-size: 48px; min-width: 70px; } .slot { grid-template-columns: 44px 1fr; } .slot > :nth-child(3) { grid-column: 2; } }
+@media (max-width: 600px) { .sb .big { font-size: 48px; min-width: 70px; } .slot { grid-template-columns: 44px 1fr; } .slot > :nth-child(3) { grid-column: 2; } .form { grid-template-columns: 1fr; } .grid { grid-template-columns: 1fr; } .sb { padding: 15px; } .sb .team { grid-template-columns: 1fr; padding: 15px 0; gap: 15px; } .sb .team + .team { border-top: 1px solid rgba(255,255,255,0.1); } .pts button { height: 25vh; min-height: 120px; max-height: 200px; font-size: 24px; } .score-input { width: 80px !important; font-size: 2.5rem !important; padding: 6px; } .btn.sm { font-size: 13px; padding: 6px 12px; } .row { flex-direction: column; align-items: stretch; } .row.sp { flex-direction: row; justify-content: space-between; } .mc .meta { flex-direction: column; gap: 4px; } .side { padding: 8px 0; } .side .pt { font-size: 20px; min-width: 30px; } h1 { font-size: 20px; } h2 { font-size: 16px; } h3 { font-size: 14px; } .card { padding: 12px; } label { font-size: 14px; } input, select, textarea { min-height: 44px; } .btn { min-height: 44px; padding: 10px 16px; } .btn.sm { min-height: 36px; } .tbl th, .tbl td { padding: 8px 6px; font-size: 13px; } .mc { min-height: 48px; } .star { padding: 8px; min-width: 36px; min-height: 36px; } .side .n { font-size: 14px; } .badge { padding: 4px 10px; font-size: 11px; } }
 @media print { .noprint, .top, .tabs { display: none !important; } body { background: #fff; } .card { border: 0; } }
 
 .ev-card { display: flex; flex-direction: column; gap: 10px; margin-bottom: 0; transition: box-shadow .15s, transform .15s; }
@@ -330,4 +330,12 @@ dialog::backdrop { background: rgba(0, 0, 0, .45); }
 .btn-reset .ico { font-size: 16px; line-height: 1; display: inline-block; transition: transform .35s; }
 .btn-reset:hover .ico { transform: rotate(-360deg); }
 
+.filter-group { display: flex; gap: 12px; margin-top: 12px; flex-wrap: wrap; }
+.filter-group label { flex: 1; min-width: 200px; }
 .filter-group h4 { margin: 16px 0 8px 12px; font-size: 14px; text-transform: uppercase; letter-spacing: 0.5px; }
+.accordion-header { cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 12px 8px; border-radius: 8px; transition: background 0.2s; }
+.accordion-header:hover { background: var(--g2); }
+.accordion-header:active { background: var(--g2); }
+.accordion-icon { font-size: 18px; transition: transform 0.2s; display: inline-block; }
+.pool-header { margin-left: 12px; margin-top: 8px; font-weight: 600; color: var(--mut); }
+@media (max-width: 600px) { .filter-group { flex-direction: column; gap: 10px; } .filter-group label { min-width: 100%; } .accordion-header { padding: 16px 12px; } .accordion-icon { font-size: 20px; } .pool-header { margin-left: 8px; padding: 14px 8px; } }

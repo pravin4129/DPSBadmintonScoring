@@ -116,7 +116,7 @@ export function myMatches(root) {
 
 // ---------------- Scoring console ----------------
 export function scoring(root, { id }) {
-  const u = session.user, KEY = 'rallies:' + id, cm = () => ix.matches[id];
+  const u = session.user, P = S.pub, KEY = 'rallies:' + id, cm = () => ix.matches[id];
   if (!cm()) return put(root, h('p', null, 'Match not found'));
   const local = JSON.parse(localStorage.getItem(KEY) || 'null');
   const st = { rallies: local?.rallies || [], dirty: !!local?.dirty, ver: 0, loaded: !!local?.dirty, dismissed: -1, promptAt: 0, lost: null, editingScore: false };

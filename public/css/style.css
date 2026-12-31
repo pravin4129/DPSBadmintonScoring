@@ -5,7 +5,19 @@ body { margin: 0; font: 16px/1.4 system-ui, -apple-system, Segoe UI, Roboto, san
 a { color: var(--blue); text-decoration: none; }
 .top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 8px; background: var(--g); color: #fff; padding: 8px 12px; padding-top: calc(8px + env(safe-area-inset-top)); }
 .top a { color: #fff; }
-.brand { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 42%; flex: 0 1 auto; }
+.brand { font-weight: 700; white-space: nowrap; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.who { background: rgba(255,255,255,.2); padding: 3px 10px; border-radius: 99px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.who[hidden] { display: none; }
+.login-wrap { min-height: calc(100vh - 140px); display: flex; align-items: center; justify-content: center; }
+.login-card { width: 100%; max-width: 400px; padding: 28px 24px; border-radius: 16px; box-shadow: 0 10px 30px rgba(11,107,79,.15); border-top: 5px solid var(--g); }
+.login-card .logo { font-size: 44px; text-align: center; line-height: 1; }
+.login-card h1 { text-align: center; margin: 8px 0 4px; font-size: 24px; }
+.login-card .sub { text-align: center; margin: 0 0 18px; }
+.login-card .form { grid-template-columns: 1fr; gap: 14px; }
+.login-card input, .login-card select { width: 100%; min-height: 44px; }
+.login-card input:focus, .login-card select:focus { outline: none; border-color: var(--g); box-shadow: 0 0 0 3px rgba(11,107,79,.18); }
+.login-card .btn { width: 100%; background: var(--g); margin-top: 4px; }
+.login-card .btn:hover { background: #095a42; }
 .net { width: 10px; height: 10px; border-radius: 50%; background: #5be38c; flex: none; }
 .net.off { background: #ff6b5e; }
 nav { display: flex; gap: 4px; overflow-x: auto; margin-left: auto; scrollbar-width: none; }
@@ -142,10 +154,11 @@ label.chk input { min-height: auto; }
 .burger { display: none; margin-left: auto; appearance: none; border: 0; background: rgba(255,255,255,.18); color: #fff; font-size: 24px; line-height: 1; width: 44px; height: 40px; border-radius: 8px; cursor: pointer; }
 @media (max-width: 700px) {
   .burger { display: block; }
-  .top { flex-wrap: wrap; }
+  .top { flex-wrap: nowrap; padding: 8px 10px; padding-top: calc(8px + env(safe-area-inset-top)); }
   .top nav { display: none; flex-direction: column; width: 100%; margin-left: 0; overflow: visible; gap: 2px; padding: 6px 0 4px; order: 5; }
-  .top nav.open { display: flex; }
+  .top nav.open { display: flex; background: #073d2d; width: calc(100% + 24px); margin: 4px -12px -8px; padding: 6px 12px 10px; }
   .top nav a { padding: 14px 12px; font-size: 16px; border-radius: 8px; border-top: 1px solid rgba(255,255,255,.12); }
+  .who { font-size: 11px; padding: 2px 8px; }
 }
 .tabs { display: flex; gap: 4px; overflow-x: auto; margin-bottom: 10px; border-bottom: 1px solid var(--line); }
 .tabs button { border: 0; background: none; padding: 8px 14px; font: inherit; cursor: pointer; border-bottom: 3px solid transparent; color: var(--mut); white-space: nowrap; }

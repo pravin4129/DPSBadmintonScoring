@@ -36,7 +36,10 @@ function nav(path) {
   if (u?.role === 'captain') links.push(['#/captain', 'My team']);
   if (u) links.push(['#/results', 'Results']);
   const nv = document.getElementById('nav'); nv.replaceChildren(...links.map(([href, t]) => h('a', { href, class: ('#/' + path === href || (href !== '#/' && ('#/' + path).startsWith(href) && !(href === '#/admin' && path.startsWith('admin/players')))) ? 'on' : '' }, t)),
-    u ? h('a', { href: '#/login', title: 'Sign out' }, u.name.split(' ')[0] + ' ⎋') : h('a', { href: '#/login' }, 'Sign in'));
+    u ? h('a', { href: '#/login', title: 'Sign out', onclick: async (e) => { e.preventDefault(); setSession(null, null); try { await load(); } catch { /* offline */ } go('#/login'); } }, 'Logout') : h('a', { href: '#/login' }, 'Sign in'));
+  const who = document.getElementById('who');
+  who.hidden = !u;
+  if (u) who.textContent = u.role.charAt(0).toUpperCase() + u.role.slice(1);
 }
 
 function login(rootEl) {
@@ -44,7 +47,7 @@ function login(rootEl) {
   if (u) {
     return put(rootEl, h('div', { class: 'card' }, h('h1', null, `Signed in as ${u.name}`), h('p', { class: 'mut' }, u.role), h('button', { class: 'btn', onclick: async () => { setSession(null, null); await load(); go('#/'); } }, 'Sign out')));
   }
-  const f = h('form', { class: 'card', onsubmit: async (e) => {
+  const f = h('form', { class: 'card login-card', onsubmit: async (e) => {
     e.preventDefault();
     const role = f.role.value;
     const teamId = f.team ? f.team.value : null;
@@ -54,7 +57,7 @@ function login(rootEl) {
     if (!r) return; setSession(r.token, r.user); await load();
     go({ organiser: '#/admin', referee: '#/ref', captain: '#/captain', admin: '#/admin', player: '#/' }[r.user.role] || '#/');
   } },
-  h('h1', null, 'Sign in'), h('p', { class: 'mut' }, 'Select your role and sign in. Default password: 123456'),
+  h('div', { class: 'logo' }, '🏸'), h('h1', null, S.pub?.tournament?.name || 'Sign in'), h('p', { class: 'mut sub' }, 'Select your role and sign in'),
   h('div', { class: 'form' },
     h('label', null, 'Role', h('select', { name: 'role', required: true, onchange: (e) => {
       document.getElementById('team-select').style.display = e.target.value === 'captain' ? 'block' : 'none';
@@ -75,7 +78,7 @@ function login(rootEl) {
     h('label', null, 'Password', h('input', { name: 'password', type: 'password', autocomplete: 'current-password', required: true, value: '123456' })),
     h('button', { class: 'btn' }, 'Sign in')
   ));
-  put(rootEl, f);
+  put(rootEl, h('div', { class: 'login-wrap' }, f));
 }
 
 // ---------- Live updates ----------

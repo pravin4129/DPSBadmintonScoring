@@ -63,7 +63,6 @@ function login(rootEl) {
       h('option', { value: 'organiser' }, 'Organiser'),
       h('option', { value: 'referee' }, 'Referee'),
       h('option', { value: 'captain' }, 'Captain'),
-      h('option', { value: 'player' }, 'Player'),
       h('option', { value: 'admin' }, 'Admin')
     )),
     h('div', { id: 'team-select', style: 'display:none' },

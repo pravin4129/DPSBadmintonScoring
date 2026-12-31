@@ -95,12 +95,11 @@ const refresh = () => { clearTimeout(tm); tm = setTimeout(async () => { try { aw
 function connect() {
   const es = new EventSource('/api/stream');
   es.onmessage = (e) => { const d = JSON.parse(e.data); if (d.t === 'match') { mergeMatch(d.match); changed(); } else refresh(); };
-  es.onopen = () => { setNet(true); refresh(); };
-  es.onerror = () => setNet(false);
+  es.onopen = () => { refresh(); };
+  es.onerror = () => {};
 }
-function setNet(on) { document.getElementById('net').className = 'net' + (on ? '' : ' off'); }
-window.addEventListener('online', () => { setNet(true); refresh(); });
-window.addEventListener('offline', () => setNet(false));
+window.addEventListener('online', () => { refresh(); refresh(); });
+window.addEventListener('offline', () => {});
 const closeMenu = () => { document.getElementById('nav').classList.remove('open'); document.getElementById('burger').setAttribute('aria-expanded', 'false'); };
 document.getElementById('burger').addEventListener('click', () => { const o = document.getElementById('nav').classList.toggle('open'); document.getElementById('burger').setAttribute('aria-expanded', String(o)); });
 document.getElementById('nav').addEventListener('click', (e) => { if (e.target.closest('a')) closeMenu(); });

@@ -56,11 +56,7 @@ const updates = [];
 const newPlayers = [];
 
 // Find the next available ID
-const existingIds = new Set(players.map(p => p.id));
-let nextId = 1;
-while (existingIds.has(String(nextId))) {
-  nextId++;
-}
+let nextId = Math.max(0, ...players.map(p => +p.id).filter(n => !isNaN(n))) + 1;
 
 for (const row of excelData) {
   const name = row['Name'];

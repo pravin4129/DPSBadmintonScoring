@@ -1084,18 +1084,24 @@ route('POST', '/api/matches/:id/restart', (c) => {
 
 // --- team ties & line-ups
 const captainEntry = (c, entryId) => { role(c, 'captain'); if (c.u.entryId !== entryId) throw forbid('Not your team'); return must('entries', entryId, 'Team'); };
-const squadOf = (e) => e.playerIds.map((id) => by('players', id)).filter(Boolean);
+const squadOf = (e) => (e.playerIds || []).map((id) => by('players', id)).filter(Boolean);
 const storeLineup = (tieId, entryId, kind, slots) => {
   let l = db.lineups.find((x) => x.tieId === tieId && x.entryId === entryId && x.kind === kind);
   if (!l) db.lineups.push((l = { id: nextId('LU'), tieId, entryId, kind }));
   l.data = enc(slots); l.submittedAt = now(); return l;
 };
-const loadLineup = (tieId, entryId, kind = 'lineup') => { const l = db.lineups.find((x) => x.tieId === tieId && x.entryId === entryId && x.kind === kind); return l ? dec(l.data) : null; };
+const loadLineup = (tieId, entryId, kind = 'lineup') => { const l = db.lineups.find((x) => x.tieId === tieId && x.entryId === entryId && x.kind === kind); if (!l) return null; try { return dec(l.data); } catch { return null; } };
 const tieSide = (t, entryId) => (t.entryAId === entryId ? 'A' : t.entryBId === entryId ? 'B' : null);
 
 route('GET', '/api/my/squad', (c) => {
-  role(c, 'captain'); const e = must('entries', c.u.entryId, 'Team');
-  return { entry: { id: e.id, name: e.name, eventId: e.eventId }, squad: squadOf(e).map(({ id, name, gender }) => ({ id, name, gender })), plan: loadLineup(null, e.id, 'plan') };
+  role(c, 'captain');
+  console.log('DEBUG /api/my/squad - c.u:', JSON.stringify(c.u));
+  console.log('DEBUG /api/my/squad - c.u.entryId:', c.u.entryId);
+  const e = must('entries', c.u.entryId, 'Team');
+  console.log('DEBUG /api/my/squad - entry found:', e.id);
+  const squad = squadOf(e).map(({ id, name, gender }) => ({ id, name, gender }));
+  const plan = loadLineup(null, e.id, 'plan');
+  return { entry: { id: e.id, name: e.name, eventId: e.eventId }, squad, plan };
 });
 route('GET', '/api/entries/:id/squad', (c) => { role(c, 'organiser', 'admin'); const e = must('entries', c.p.id, 'Team'); return { squad: squadOf(e).map(({ id, name, gender }) => ({ id, name, gender })) }; });
 route('GET', '/api/entries/:id/plan', (c) => { role(c, 'organiser', 'admin'); const e = must('entries', c.p.id, 'Team'); const plan = loadLineup(null, e.id, 'plan'); return { slots: plan || {} }; });

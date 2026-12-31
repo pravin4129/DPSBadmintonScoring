@@ -155,12 +155,12 @@ label.chk input { min-height: auto; }
 .burger { display: none; margin-left: auto; appearance: none; border: 0; background: rgba(255,255,255,.18); color: #fff; font-size: 24px; line-height: 1; width: 44px; height: 40px; border-radius: 8px; cursor: pointer; }
 @media (max-width: 700px) {
   .burger { display: block; }
-  .top { flex-wrap: nowrap; padding: 8px 10px; padding-top: calc(8px + env(safe-area-inset-top)); }
+  .top { flex-wrap: nowrap; padding: 8px 10px; padding-top: calc(8px + env(safe-area-inset-top)); gap: 4px; }
   .top nav { display: none; flex-direction: column; width: 100%; margin-left: 0; overflow: visible; gap: 2px; padding: 6px 0 4px; order: 5; }
   .top nav.open { display: flex; position: absolute; top: 100%; left: 0; right: 0; width: auto; margin: 0; padding: 6px 12px 10px; background: #073d2d; box-shadow: 0 8px 16px rgba(0,0,0,.25); max-height: calc(100vh - 60px); overflow-y: auto; }
   .brand { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; flex: 0 1 auto; }
   .top nav a { padding: 14px 12px; font-size: 16px; border-radius: 8px; border-top: 1px solid rgba(255,255,255,.12); }
-  .who { font-size: 11px; padding: 2px 8px; }
+  .who { font-size: 11px; padding: 2px 6px; }
 }
 .tabs { display: flex; gap: 4px; overflow-x: auto; margin-bottom: 10px; border-bottom: 1px solid var(--line); }
 .tabs button { border: 0; background: none; padding: 8px 14px; font: inherit; cursor: pointer; border-bottom: 3px solid transparent; color: var(--mut); white-space: nowrap; }

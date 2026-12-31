@@ -768,9 +768,9 @@ route('POST', '/api/events', async (c) => {
 });
 route('PATCH', '/api/events/:id', (c) => {
   role(c, 'organiser', 'admin'); const ev = must('events', c.p.id, 'Event');
-  // Allow bracketConfig changes even after event has started (needed for knockout bracket setup)
-  const isOnlyBracketConfig = Object.keys(c.b).length === 1 && 'bracketConfig' in c.b;
-  if (eventStarted(ev) && !isOnlyBracketConfig) throw bad('Event has started; settings are locked');
+  // Allow bracketConfig and name changes even after event has started
+  const isAllowedChange = Object.keys(c.b).length === 1 && ('bracketConfig' in c.b || 'name' in c.b);
+  if (eventStarted(ev) && !isAllowedChange) throw bad('Event has started; settings are locked');
   const f = eventFields({ ...ev, ...c.b }); return tx(['events'], () => Object.assign(ev, f));
 });
 route('POST', '/api/events/:id/status', (c) => { role(c, 'organiser', 'admin'); const ev = must('events', c.p.id, 'Event'); if (!['Draft', 'Running', 'Completed'].includes(c.b.status)) throw bad('Bad status'); tx(['events'], () => { ev.status = c.b.status; }); });

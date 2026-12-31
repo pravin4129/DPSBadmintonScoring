@@ -295,6 +295,7 @@ function seed() {
   const adm = db.users.find((u) => u.username === 'admin'); if (adm) adm.role = 'admin';
   addUser('organiser', 'organiser', 'Organiser');
   addUser('referee', 'referee', 'Referee');
+  addUser('player', 'player', 'Player');
   // Remove old referee1 and referee2 if they exist
   db.users = db.users.filter((u) => u.username !== 'referee1' && u.username !== 'referee2');
   const seen = new Set();

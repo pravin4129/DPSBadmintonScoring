@@ -154,6 +154,31 @@ async function loadJson(filename) {
   }
 }
 
+// Conditional read: returns { notModified: true } when the object still has `etag`,
+// { missing: true } when it does not exist, else { data, etag }.
+async function getJson(filename, etag) {
+  if (!isConfigured()) throw new Error('OCI PAR URL not configured');
+  const response = await fetch(getUrl(filename), { headers: etag ? { 'If-None-Match': etag } : {} });
+  if (response.status === 304) return { notModified: true };
+  if (response.status === 404) return { missing: true };
+  if (!response.ok) throw new Error(`Failed to load ${filename} from OCI: ${response.status}`);
+  return { data: JSON.parse(await response.text()), etag: response.headers.get('etag') };
+}
+
+// Conditional write: with `ifMatch` the write only succeeds if nobody changed the object since.
+// Throws an error with `conflict: true` when another writer got there first.
+async function putJson(filename, data, ifMatch) {
+  if (!isConfigured()) throw new Error('OCI PAR URL not configured');
+  const response = await fetch(getUrl(filename), {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...(ifMatch ? { 'If-Match': ifMatch } : {}) },
+    body: JSON.stringify(data),
+  });
+  if (response.status === 412) throw Object.assign(new Error(`OCI write conflict on ${filename}`), { conflict: true });
+  if (!response.ok) throw new Error(`Failed to save ${filename} to OCI: ${response.status} ${await response.text()}`);
+  return { etag: response.headers.get('etag') };
+}
+
 async function listFiles(prefix = '') {
   if (!isConfigured()) {
     throw new Error('OCI PAR URL not configured');
@@ -283,6 +308,8 @@ export {
   generateFilename,
   saveJson,
   loadJson,
+  getJson,
+  putJson,
   listFiles,
   deleteObject,
   backupAllData,

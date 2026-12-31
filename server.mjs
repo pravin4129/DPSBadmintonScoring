@@ -43,154 +43,138 @@ const writeAtomic = (file, obj) => {
 
 const readJson = (file, fallback) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return fallback; } };
 
-const syncToOCI = async (key) => {
-  if (!OCI_ENABLED) return;
-  try {
-    const f = FILES[key];
-    const data = { schemaVersion: SCHEMA, items: db[key] };
-    await OCI.saveJson(`${f}.json`, data, false);
-    console.log(`Synced ${key} to OCI`);
-  } catch (error) {
-    console.error(`Failed to sync ${key} to OCI: ${error.message}`);
-  }
-};
-
-const readFromOCI = async (key) => {
-  if (!OCI_ENABLED) return null;
-  try {
-    const filename = `${FILES[key]}.json`;
-    const data = await OCI.loadJson(filename);
-    // Handle both formats: { items: [...] } or [...]
-    const items = data.items || data;
-    // Ensure we return an array
-    return Array.isArray(items) ? items : null;
-  } catch (error) {
-    console.log(`Failed to load ${key} from OCI: ${error.message}`);
-    return null;
-  }
-};
-
-const readMetaFromOCI = async () => {
-  if (!OCI_ENABLED) return null;
-  try {
-    return await OCI.loadJson('meta.json');
-  } catch (error) {
-    console.log(`Failed to load meta from OCI: ${error.message}`);
-    return null;
-  }
-};
-
-const writeToOCI = async (key, data) => {
-  if (!OCI_ENABLED) return;
-  try {
-    const filename = `${FILES[key]}.json`;
-    await OCI.saveJson(filename, { schemaVersion: SCHEMA, items: data }, true);
-    // Update manifest to include this file
-    await OCI.updateManifest([
-      { name: filename, type: 'collection', size: JSON.stringify(data).length, lastModified: new Date().toISOString() }
-    ]).catch(e => console.error('Failed to update manifest:', e));
-  } catch (error) {
-    console.error(`Failed to save ${key} to OCI: ${error.message}`);
-  }
-};
-
-const writeMetaToOCI = async () => {
-  if (!OCI_ENABLED) return;
-  try {
-    await OCI.saveJson('meta.json', meta, true);
-  } catch (error) {
-    console.error(`Failed to save meta to OCI: ${error.message}`);
-  }
-};
-
 for (const [k, f] of Object.entries(FILES)) {
   fs.rmSync(path.join(DATA, f + '.json.tmp'), { force: true });
   db[k] = readJson(path.join(DATA, f + '.json'), { items: [] }).items;
 }
 meta = readJson(path.join(DATA, 'meta.json'), meta);
 
+// ---- OCI sync: OCI is the single source of truth shared by every running server ----
+// Each collection is one object in OCI. Every server keeps an in-memory copy and:
+//  - pushes its changes with If-Match (ETag), so it can never overwrite a newer version blindly;
+//  - on a conflict (412) re-reads OCI, merges record-by-record (3-way, by id) and retries;
+//  - polls OCI with If-None-Match every few seconds and merges what other servers wrote.
+// Users stay per-server (passwords come from each server's environment), as before.
+const SYNC_KEYS = Object.keys(FILES).filter((k) => k !== 'users');
+const POLL_MS = +process.env.OCI_POLL_MS || 3000;
+const ociState = {};             // key -> { etag, base } where base is the last version agreed with OCI
+const dirty = new Set();         // collections (and 'meta') with local changes not yet in OCI
+const fileOf = (k) => (k === 'meta' ? 'meta.json' : `${FILES[k]}.json`);
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const writeLocal = (k) => (k === 'meta' ? writeAtomic(path.join(DATA, 'meta.json'), meta) : writeAtomic(path.join(DATA, FILES[k] + '.json'), { schemaVersion: SCHEMA, items: db[k] }));
+
+// Apply local edits (local vs base) on top of the remote version; records edited on both sides keep the local edit.
+function merge3(base, local, remote) {
+  if (![base, local, remote].every((a) => a.every((x) => x && x.id != null))) return same(local, base) ? remote : local;
+  const B = new Map(base.map((x) => [x.id, x])), L = new Map(local.map((x) => [x.id, x]));
+  const out = new Map(remote.map((x) => [x.id, x]));
+  for (const [id, x] of L) if (!B.has(id) || !same(x, B.get(id))) out.set(id, x);
+  for (const id of B.keys()) if (!L.has(id)) out.delete(id);
+  return [...out.values()];
+}
+const mergeMeta = (remote) => {
+  const counters = { ...remote.counters };
+  for (const [p, n] of Object.entries(meta.counters || {})) counters[p] = Math.max(n, counters[p] || 0);
+  return { ...remote, counters };
+};
+const localValue = (k) => (k === 'meta' ? meta : db[k]);
+
+// Read one object from OCI and fold it into memory. Returns true when memory changed.
+async function pullKey(k) {
+  const st = ociState[k], r = await OCI.getJson(fileOf(k), st?.etag);
+  if (r.notModified) return false;
+  if (r.missing) { ociState[k] = { etag: null, base: null }; if (localValue(k) && (k === 'meta' || db[k].length)) dirty.add(k); return false; }
+  const remote = k === 'meta' ? r.data : (Array.isArray(r.data.items) ? r.data.items : Array.isArray(r.data) ? r.data : []);
+  const before = structuredClone(localValue(k));
+  if (k === 'meta') meta = mergeMeta(remote);
+  else db[k] = st?.base && (dirty.has(k) || !same(db[k], st.base)) ? merge3(st.base, db[k], remote) : remote;
+  ociState[k] = { etag: r.etag, base: structuredClone(remote) };
+  if (!same(localValue(k), remote)) dirty.add(k); else dirty.delete(k);
+  writeLocal(k);
+  return !same(before, localValue(k));
+}
+
+// Write one object to OCI, only if OCI still holds the version we last saw.
+async function pushKey(k) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    if (!ociState[k]) await pullKey(k);
+    const st = ociState[k], snap = structuredClone(localValue(k));
+    if (st.base && same(snap, st.base)) { dirty.delete(k); return; }
+    dirty.delete(k);
+    try {
+      const { etag } = await OCI.putJson(fileOf(k), k === 'meta' ? snap : { schemaVersion: SCHEMA, items: snap }, st.etag || undefined);
+      ociState[k] = { etag, base: snap };
+      return;
+    } catch (e) {
+      dirty.add(k);
+      if (!e.conflict) throw e;
+      console.log(`OCI conflict on ${k}, merging with the newer version`);
+      await pullKey(k);
+    }
+  }
+  throw new Error(`Gave up writing ${k} to OCI after repeated conflicts`);
+}
+
+// All OCI traffic runs through one queue so pushes and pulls never interleave.
+let ociQueue = Promise.resolve();
+const ociRun = (fn) => (ociQueue = ociQueue.then(fn).catch((e) => console.error('OCI sync error:', e.message)));
+let pushTimer = null;
+const schedulePush = () => { if (OCI_ENABLED && !pushTimer) pushTimer = setTimeout(() => { pushTimer = null; ociRun(pushDirty); }, 50); };
+async function pushDirty() { for (const k of [...dirty]) await pushKey(k); }
+
 const saveColl = (k) => {
-  writeAtomic(path.join(DATA, FILES[k] + '.json'), { schemaVersion: SCHEMA, items: db[k] });
-  writeToOCI(k, db[k]).catch(e => console.error(`OCI sync failed for ${k}:`, e));
+  writeLocal(k);
+  if (!OCI_ENABLED) return;
+  if (k === 'users') return void OCI.saveJson(fileOf(k), { schemaVersion: SCHEMA, items: db[k] }).catch((e) => console.error('OCI users sync failed:', e.message));
+  dirty.add(k); schedulePush();
 };
-const saveMeta = () => {
-  writeAtomic(path.join(DATA, 'meta.json'), meta);
-  writeMetaToOCI().catch(e => console.error('OCI meta sync failed:', e));
-};
+const saveMeta = () => { writeLocal('meta'); if (OCI_ENABLED) { dirty.add('meta'); schedulePush(); } };
+const syncToOCI = async (k) => saveColl(k);
 const nextId = (p) => { meta.counters[p] = (meta.counters[p] || 0) + 1; return `${p}-${String(meta.counters[p]).padStart(4, '0')}`; };
 
-// Initialize from OCI on startup
+// Initialize from OCI on startup: the individual collection objects are the live data.
 async function initFromOCI() {
   if (!OCI_ENABLED) {
     console.log('OCI not configured, using local storage only');
     return;
   }
-
   console.log('Initializing from OCI...');
-  let loadedFromOCI = false;
   try {
     await OCI.ensureFolder();
-
-    // Load meta first
-    const ociMeta = await readMetaFromOCI();
-    if (ociMeta) {
-      Object.assign(meta, ociMeta);
-      writeAtomic(path.join(DATA, 'meta.json'), meta);
-      console.log('Loaded meta from OCI');
+    // Start from OCI, not from whatever this server had on disk
+    for (const k of ['meta', ...SYNC_KEYS]) {
+      const r = await OCI.getJson(fileOf(k));
+      if (r.missing) { ociState[k] = { etag: null, base: null }; continue; }
+      if (k === 'meta') meta = mergeMeta(r.data);
+      else db[k] = Array.isArray(r.data.items) ? r.data.items : Array.isArray(r.data) ? r.data : [];
+      ociState[k] = { etag: r.etag, base: structuredClone(k === 'meta' ? r.data : db[k]) };
+      writeLocal(k);
+      if (k !== 'meta') console.log(`Loaded ${k} from OCI (${db[k].length} items)`);
     }
-
-    // Try loading from backup file first
-    try {
-      const backupData = await OCI.loadJson('latest/backup.json');
-      if (backupData && backupData.data) {
-        // Load from backup structure
-        for (const [k] of Object.entries(FILES)) {
-          if (k !== 'users' && Array.isArray(backupData.data[k])) {
-            db[k] = backupData.data[k];
-            const f = FILES[k];
-            writeAtomic(path.join(DATA, f + '.json'), { schemaVersion: SCHEMA, items: db[k] });
-            console.log(`Loaded ${k} from OCI backup (${db[k].length} items)`);
-            loadedFromOCI = true;
-          }
-        }
-        if (backupData.meta) {
-          Object.assign(meta, backupData.meta);
-          writeAtomic(path.join(DATA, 'meta.json'), meta);
-        }
-      }
-    } catch (backupError) {
-      console.log('No backup file in OCI, trying individual files...');
-      // Load each collection individually
-      for (const [k, f] of Object.entries(FILES)) {
-        if (k === 'users') continue;
-        try {
-          const ociData = await readFromOCI(k);
-          if (Array.isArray(ociData) && ociData.length > 0) {
-            db[k] = ociData;
-            writeAtomic(path.join(DATA, f + '.json'), { schemaVersion: SCHEMA, items: db[k] });
-            console.log(`Loaded ${k} from OCI (${db[k].length} items)`);
-            loadedFromOCI = true;
-          }
-        } catch (fileError) {
-          // Silently skip files that don't exist in OCI
-        }
+    // Only fall back to the last manual backup if no live collection objects exist yet
+    if (SYNC_KEYS.every((k) => !ociState[k].etag)) {
+      const backupData = await OCI.loadJson('latest/backup.json').catch(() => null);
+      if (backupData?.data) {
+        for (const k of SYNC_KEYS) if (Array.isArray(backupData.data[k])) { db[k] = backupData.data[k]; writeLocal(k); dirty.add(k); }
+        if (backupData.meta) { meta = mergeMeta(backupData.meta); writeLocal('meta'); dirty.add('meta'); }
+        console.log('Loaded data from OCI backup (no live collection objects found)');
       }
     }
-
-    // Sync rally files
     await syncRalliesFromOCI();
-
     console.log('OCI initialization complete');
   } catch (error) {
     console.error('OCI initialization failed, using local data:', error.message);
   }
+  for (const k of Object.keys(FILES)) if (!Array.isArray(db[k])) db[k] = [];
+}
 
-  // Initialize empty collections for any not loaded from OCI
-  for (const k of Object.keys(FILES)) {
-    if (!Array.isArray(db[k])) {
-      db[k] = [];
-    }
-  }
+// Keep this server in step with changes other servers write to OCI.
+async function pollOCI() {
+  await pushDirty();
+  const keys = ['meta', ...SYNC_KEYS], res = await Promise.all(keys.map((k) => pullKey(k).catch((e) => { console.error(`OCI pull ${k} failed:`, e.message); return false; })));
+  const changed = keys.filter((k, i) => res[i]);
+  await syncRalliesFromOCI();
+  if (changed.some((k) => k !== 'meta')) { console.log(`Pulled newer ${changed.join(', ')} from OCI`); broadcast({ t: 'all' }); }
 }
 
 const secretFile = path.join(DATA, '.secret');
@@ -237,35 +221,35 @@ const readRallies = (id) => {
   return rallyCache.get(id);
 };
 
+// Only the match's scorer writes its rallies; writes for one match go out in order.
+const rallyEtags = new Map(), rallyWrites = new Map();
 const writeRallies = (m, rallies) => {
   const data = { schemaVersion: SCHEMA, matchId: m.id, games: m.live?.games || [], rallies };
   rallyCache.set(m.id, rallies);
   writeAtomic(rallyFile(m.id), data);
-  if (OCI_ENABLED) {
-    OCI.saveJson(rallyFileName(m.id), data, true).catch(e => console.error(`Failed to sync rally ${m.id} to OCI:`, e));
-  }
+  if (!OCI_ENABLED) return;
+  const next = (rallyWrites.get(m.id) || Promise.resolve())
+    .then(() => OCI.putJson(rallyFileName(m.id), data))
+    .then(({ etag }) => rallyEtags.set(m.id, etag))
+    .catch((e) => console.error(`Failed to sync rallies for ${m.id} to OCI:`, e.message));
+  rallyWrites.set(m.id, next);
 };
 
-// Sync rally files from OCI on startup
+// Fetch rallies from OCI for any match whose point count differs from what this server holds
+// (i.e. it is being scored on another server).
 async function syncRalliesFromOCI() {
   if (!OCI_ENABLED) return;
-  try {
-    const result = await OCI.listFiles();
-    // Only process files that look like rally files (M-XXXX.json format)
-    for (const file of result.files) {
-      if (file.name.match(/^M-\d{4}\.json$/) || file.name.startsWith('rallies/M-')) {
-        const matchId = file.name.replace(/^rallies\//, '').replace('.json', '');
-        try {
-          const data = await OCI.loadJson(file.name);
-          writeAtomic(rallyFile(matchId), data);
-          console.log(`Synced rally file for match ${matchId}`);
-        } catch (error) {
-          console.error(`Failed to sync rally ${file.name}:`, error.message);
-        }
-      }
+  for (const m of db.matches) {
+    if (!m.setup || (m.live?.count ?? 0) === readRallies(m.id).length) continue;
+    try {
+      const r = await OCI.getJson(rallyFileName(m.id), rallyEtags.get(m.id));
+      if (r.notModified || r.missing) continue;
+      rallyEtags.set(m.id, r.etag);
+      rallyCache.set(m.id, r.data.rallies || []);
+      writeAtomic(rallyFile(m.id), r.data);
+    } catch (error) {
+      console.error(`Failed to sync rallies for ${m.id}:`, error.message);
     }
-  } catch (error) {
-    console.log('No rally files in OCI or failed to list:', error.message);
   }
 }
 
@@ -321,6 +305,8 @@ function seed() {
 // Initialize from OCI, then seed if needed
 await initFromOCI();
 seed(); dailyBackup(); setInterval(dailyBackup, 6 * 3600e3).unref();
+let polling = false;
+if (OCI_ENABLED) setInterval(() => { if (!polling) { polling = true; ociRun(pollOCI).finally(() => { polling = false; }); } }, POLL_MS).unref();
 
 // ---------------- Domain helpers ----------------
 const T = () => db.tournaments[0];

@@ -74,8 +74,13 @@ Admin users can browse OCI data directly from the web interface:
 
 ### Data Sync Behavior
 
-- **Automatic Sync**: All data changes (players, matches, events, etc.) are automatically synced to OCI
-- **Rally Files**: Match rally data is also synced to OCI
-- **Startup Sync**: On server restart, all data is loaded from OCI to ensure consistency
-- **Error Handling**: If OCI is unavailable, operations continue using local storage only
+OCI is the single source of truth, so several servers (e.g. Azure and localhost) can share one bucket and show the same data.
+
+- **Writes**: every change is written locally, then pushed to OCI with `If-Match` (ETag). If another server changed the object first (HTTP 412), the server re-reads it, merges record-by-record by `id` (3-way merge against the last version it saw; its own edits win on the same record) and retries.
+- **Polling**: every `OCI_POLL_MS` (default 3000) each server re-reads all collections with `If-None-Match` (cheap 304s when nothing changed), merges newer data and notifies browsers over SSE.
+- **Rally files**: written by the match's scorer only; other servers fetch a match's rallies when its point count differs from what they hold.
+- **Startup**: loads the live collection objects from OCI; `latest/backup.json` is only used when no collection objects exist yet.
+- **Not synced**: `users` stays per-server (passwords come from each server's environment). User ids must match across servers, since matches reference referee/scorer ids (the committed `data/users.json` ensures this).
+- **Error Handling**: If OCI is unavailable, operations continue using local storage and are pushed when OCI is reachable again.
+- **Tests**: `npm test` forces OCI off. `npm run test:sync` runs two servers against a fake OCI bucket to check sync and conflict handling.
 - **Listing Limitations**: File listing is limited with PAR URLs; consider maintaining a local manifest

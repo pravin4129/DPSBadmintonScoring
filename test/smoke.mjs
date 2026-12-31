@@ -5,6 +5,7 @@ import path from 'node:path';
 
 process.env.DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'bad-data-'));
 process.env.BACKUP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'bad-bak-'));
+process.env.OCI_PAR_URL = ''; // never touch the live bucket from tests (dotenv won't override a set variable)
 const E = await import('../public/js/engine.js');
 const { server } = await import('../server.mjs');
 

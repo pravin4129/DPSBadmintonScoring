@@ -232,17 +232,41 @@ const rallyCache = {};
 export function matchPage(root, { id }) {
   const m = ix.matches[id]; if (!m) return put(root, h('p', null, 'Match not found'));
   const ev = evOf(m), live = isLive(m), u = unit(m), L = m.live, user = session.user, box = h('div');
-  const sc = (s) => (live ? L?.score?.[s] ?? 0 : u && m.state === 'Confirmed' ? u.games.filter((g) => g[s === 'A' ? 0 : 1] > g[s === 'A' ? 1 : 0]).length : '');
-  const team = (s) => h('div', { class: 'team' }, h('div', { class: 'nm' }, live && L?.server === s ? h('span', { class: 'dot' }) : null, sideLabel(m, s), m.winner === s && m.state === 'Confirmed' ? ' ✓' : ''), h('div', { class: 'gwn' }, live ? L?.wins?.[s] : ''), h('div', { class: 'big' }, sc(s)));
-  const games = u?.games || [];
-  put(root, h('div', { class: 'row sp' }, h('h1', null, `${ev?.name} · ${m.label}`), badge(m)),
-    h('p', { class: 'mut' }, [m.court, fmtTime(m.time), m.rules?.name, m.tieId ? link('#/tie/' + m.tieId, 'Tie') : null].filter(Boolean).map((x, i) => (i ? [' · ', x] : x))),
-    h('div', { class: 'sb' }, team('A'), team('B'), live && L ? h('div', { class: 'mut', style: 'color:#8fd4b5' }, `Game ${L.gameNo} · ${L.server === 'A' ? sideLabel(m, 'A') : sideLabel(m, 'B')} serving from the ${L.court} court${L.prompt && L.prompt !== 'match_end' ? ' · ' + L.prompt.replace(/_/g, ' ') : ''}`) : null),
-    m.state === 'Confirmed' && m.result?.type !== 'normal' ? h('p', { class: 'badge warn' }, `${stateLabel(m)}${m.result.reason ? ': ' + m.result.reason : ''}`) : null,
-    games.length ? h('table', { class: 'tbl', style: 'margin-top:10px' }, h('thead', null, h('tr', null, h('th', null, 'Game'), h('th', null, teamLabel(m, 'A')), h('th', null, teamLabel(m, 'B')))), h('tbody', null, games.map((g, i) => h('tr', null, h('td', null, i + 1 + (live && i === games.length - 1 ? ' (live)' : '')), h('td', null, g[0]), h('td', null, g[1]))))) : null,
-    live && m.scorerName ? h('p', { class: 'mut' }, `Scorer: ${m.scorerName}`) : null,
-    user && ['referee', 'organiser', 'admin'].includes(user.role) && ['Ready', 'In progress', 'Suspended', 'Completed'].includes(m.state) ? h('p', null, h('a', { class: 'btn', href: '#/score/' + id }, m.state === 'Ready' ? 'Open scoring console' : 'Resume scoring')) : null,
-    user && ['organiser', 'admin'].includes(user.role) && m.state === 'Confirmed' ? h('p', null, h('a', { class: 'btn alt red', href: '#/score/' + id }, 'Restart / correct match')) : null,
+  const dbl = m.sideA.playerIds.length > 1;
+  const pl = (s) => m['side' + s].playerIds.map(playerName);
+  const who = (s, i) => (dbl ? pl(s)[i] : pl(s)[0] || teamLabel(m, s)), other = L?.server === 'A' ? 'B' : 'A';
+  const games = u?.games || L?.games || [];
+  const rules = m.rules || {};
+  const order = L?.endsA === 'right' ? ['B', 'A'] : ['A', 'B'];
+  // Spectator panel (no tap-to-score)
+  const panel = (s) => {
+    const serving = L?.server === s && live;
+    const kids = [
+      h('div', { class: 'sc-who' },
+        m['side' + s].playerIds.length ? pl(s).map((n) => h('div', { class: 'sc-player' }, n)) : null,
+        h('div', { class: m['side' + s].playerIds.length ? 'sc-team' : 'sc-player' }, teamLabel(m, s))),
+      h('div', { class: 'sc-games' }, 'Games ', h('b', null, L?.wins?.[s] ?? 0)),
+      h('div', { class: 'sc-score' }, L?.score?.[s] ?? 0),
+      h('div', { class: 'sc-serve' + (serving ? '' : ' off') }, serving ? '🏸 Serving' : '\u00a0')];
+    const cls = 'sc-panel ' + s.toLowerCase() + (serving ? ' serving' : '');
+    return h('div', { class: cls }, kids);
+  };
+  const banner = L?.prompt && L.prompt !== 'match_end' ? h('div', { class: 'banner sc-banner' }, h('span', null, { interval: 'Interval', change_ends: 'Change ends', interval_change_ends: 'Interval and change ends', game_end: 'Game over: change ends' }[L.prompt]), h('button', { class: 'btn sm alt', onclick: () => { } }, 'Dismiss')) : null;
+
+  put(root,
+    h('div', { class: 'sc-head' },
+      h('a', { class: 'sc-back', href: '#/', 'aria-label': 'Back to live board' }, '←'),
+      h('div', { class: 'sc-title' }, h('b', null, `${ev?.name} · ${m.label}`), h('span', { class: 'mut' }, [m.court, rules.name, m.state].filter(Boolean).join(' · ')))),
+    h('div', { class: 'sc-info' },
+      h('span', { class: 'sc-chip' }, `Game ${L?.gameNo || 1}/${rules.games || 3}`),
+      games.length ? h('span', { class: 'sc-chip' }, games.map((g) => g.join('-')).join('  ')) : null),
+    banner,
+    live && L ? h('div', { class: 'sc-servline' }, '🏸 ', h('b', null, who(L.server, L.serverIdx)), ` serves from ${L.court} → `, h('b', null, who(other, L.receiverIdx))) : null,
+    h('div', { class: 'sc-board' }, order.map(panel)),
+    m.state === 'Confirmed' && m.result?.type !== 'normal' ? h('div', { class: 'card sc-result' }, h('p', { class: 'badge warn' }, `${stateLabel(m)}${m.result.reason ? ': ' + m.result.reason : ''}`)) : null,
+    user && ['referee', 'organiser', 'admin'].includes(user.role) && ['Ready', 'In progress', 'Suspended', 'Completed'].includes(m.state) ? h('div', { class: 'sc-actions' }, h('a', { class: 'btn', href: '#/score/' + id }, m.state === 'Ready' ? '▶ Open scoring console' : '● Resume scoring')) : null,
+    user && ['organiser', 'admin'].includes(user.role) && m.state === 'Confirmed' ? h('div', { class: 'sc-actions' }, h('a', { class: 'btn alt red', href: '#/score/' + id }, '↺ Restart / correct match')) : null,
+    live && m.scorerName ? h('div', { class: 'sc-foot' }, h('span', { class: 'mut' }, `Scorer: ${m.scorerName}`)) : null,
 
     h('h2', null, 'Match statistics'), box);
   if (!(m.live?.count || m.state === 'Confirmed')) return box.append(h('p', { class: 'mut' }, 'Statistics appear once play starts.'));

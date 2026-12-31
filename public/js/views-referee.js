@@ -4,8 +4,18 @@ import { S, ix, go, load, entryName, playerName, evOf, sideLabel, teamLabel, isL
 import { matchCard, tieCard } from './views-public.js';
 
 const rerender = () => window.dispatchEvent(new Event('rerender'));
-const B = { event: '', stage: '', tie: '' };
+const B = { event: '', stage: '', tie: '', status: 'active', q: '', open: false };
 const accordionState = new Map();
+const STATUS_TABS = [
+  ['active', 'To play', (m) => ['Ready', 'In progress', 'Suspended'].includes(m.state)],
+  ['review', 'To confirm', (m) => m.state === 'Completed'],
+  ['done', 'Confirmed', (m) => m.state === 'Confirmed'],
+  ['all', 'All', () => true],
+];
+const STATE_RANK = { 'In progress': 0, 'Suspended': 1, 'Ready': 2, 'Completed': 3, 'Scheduled': 4, 'Confirmed': 5 };
+const byPriority = (a, b) => (STATE_RANK[a.state] ?? 9) - (STATE_RANK[b.state] ?? 9) || (a.time || 'z').localeCompare(b.time || 'z') || (a.label || '').localeCompare(b.label || '', undefined, { numeric: true });
+const searchText = (m) => [m.label, ix.events[m.eventId]?.name, sideLabel(m, 'A'), sideLabel(m, 'B'), m.court].filter(Boolean).join(' ').toLowerCase();
+const groupName = (m) => (m.poolId ? S.pub.pools.find((p) => p.id === m.poolId)?.name : m.stage) || 'Other';
 
 // Stage order for lock checking
 const STAGE_ORDER = { 'POOL': 0, 'QF': 1, 'SF': 2, 'F': 3 };
@@ -28,90 +38,75 @@ export function myMatches(root) {
   const u = session.user, P = S.pub;
   const tiesMine = P.ties.filter((t) => t.refereeId === u.id && t.state !== 'Completed' && t.entryAId && t.entryBId);
   
-  const quick = (m) => ['Ready', 'In progress', 'Suspended', 'Completed'].includes(m.state) && !m.tieId ? h('button', { class: 'btn sm alt', style: 'margin-left:6px', title: 'Testing shortcut: generate a random score, save and confirm the result', onclick: async () => { if (confirm(`Generate a RANDOM result for ${m.label} and confirm it? (testing only)`) && await run(() => api('POST', `/api/matches/${m.id}/quick-result`, {}), 'Random result saved and confirmed')) { await load(); rerender(); } } }, '⚡ Random result & confirm') : null;
-  
-  const withBtn = (m) => h('div', null, matchCard(m), ['Ready', 'In progress', 'Suspended', 'Completed', 'Confirmed'].includes(m.state) && (m.state !== 'Confirmed' || canRestart(m, P.matches)) ? h('a', { class: 'btn sm' + (m.state === 'Confirmed' ? ' red' : ''), href: '#/score/' + m.id }, m.state === 'Ready' ? 'Open / start' : m.state === 'Confirmed' ? 'Restart match' : 'Continue') : null, quick(m));
-  put(root, h('h1', null, 'Matches'));
+  const quick = (m) => ['Ready', 'In progress', 'Suspended', 'Completed'].includes(m.state) && !m.tieId ? h('button', { class: 'btn sm alt rm-quick', title: 'Testing shortcut: generate a random score, save and confirm the result', onclick: async () => { if (confirm(`Generate a RANDOM result for ${m.label} and confirm it? (testing only)`) && await run(() => api('POST', `/api/matches/${m.id}/quick-result`, {}), 'Random result saved and confirmed')) { await load(); rerender(); } } }, '⚡ Random') : null;
+  const action = (m) => {
+    if (m.state === 'Confirmed' && !canRestart(m, P.matches)) return null;
+    const [label, cls] = { 'Ready': ['▶ Start match', ''], 'In progress': ['● Continue scoring', ' live'], 'Suspended': ['⏯ Resume match', ' warn'], 'Completed': ['✓ Review & confirm', ''], 'Confirmed': ['↺ Restart match', ' alt danger'] }[m.state] || [];
+    return label ? h('a', { class: 'btn rm-go' + cls, href: '#/score/' + m.id }, label) : null;
+  };
+  const card = (m) => {
+    const c = matchCard(m), a = action(m), q = quick(m);
+    if (a || q) c.append(h('div', { class: 'rm-actions', onclick: (e) => e.stopPropagation() }, a, q));
+    c.dataset.q = searchText(m);
+    c.hidden = !!B.q && !c.dataset.q.includes(B.q);
+    return c;
+  };
 
   // Event -> Pool or stage -> Team tie -> Match
   const ev = ix.events[B.event], stages = ev ? [...P.pools.filter((p) => p.eventId === ev.id).map((p) => [p.id, p.name]), ...[...new Set((ev.type === 'team' ? P.ties : P.matches).filter((n) => n.eventId === ev.id && n.stage !== 'POOL').map((n) => n.stage))].map((s) => ['stage:' + s, s])] : [];
-  const sel = (key, label, opts) => h('label', null, label, h('select', { value: B[key], onchange: (e) => { B[key] = e.target.value; if (key === 'event') B.stage = B.tie = ''; if (key === 'stage') B.tie = ''; rerender(); } }, h('option', { value: '' }, 'Select…'), opts.map(([v, t]) => h('option', { value: v, selected: B[key] === v }, t))));
+  const sel = (key, label, opts) => h('label', null, label, h('select', { value: B[key], onchange: (e) => { B[key] = e.target.value; if (key === 'event') B.stage = B.tie = ''; if (key === 'stage') B.tie = ''; rerender(); } }, h('option', { value: '' }, 'All'), opts.map(([v, t]) => h('option', { value: v, selected: B[key] === v }, t))));
   const inStage = (n) => (B.stage.startsWith('stage:') ? n.stage === B.stage.slice(6) : n.poolId === B.stage);
   const ties = ev?.type === 'team' && B.stage ? P.ties.filter((t) => t.eventId === ev.id && inStage(t)) : [];
-  const list = !ev ? P.matches.filter((m) => m.state !== 'Scheduled') : !B.stage ? P.matches.filter((m) => m.eventId === ev.id && m.state !== 'Scheduled') : ev.type === 'team' ? (B.tie ? P.matches.filter((m) => m.tieId === B.tie) : P.matches.filter((m) => m.eventId === ev.id && inStage(m) && m.state !== 'Scheduled')) : P.matches.filter((m) => m.eventId === ev.id && inStage(m));
-  
-  // Group matches by event and pool when no event is selected, or by pool when event selected but no pool
-  const groupedMatches = !ev ? (() => {
-    const eventGroups = new Map();
-    list.forEach(m => {
-      const evName = ix.events[m.eventId]?.name || 'Unknown';
-      if (!eventGroups.has(evName)) eventGroups.set(evName, []);
-      const poolName = m.poolId ? (S.pub.pools.find(p => p.id === m.poolId)?.name || 'Unknown') : (m.stage || 'Unknown');
-      eventGroups.get(evName).push({ poolName, match: m });
-    });
-    return Array.from(eventGroups.entries()).map(([evName, items]) => {
-      const poolMap = new Map();
-      items.forEach(item => {
-        if (!poolMap.has(item.poolName)) poolMap.set(item.poolName, []);
-        poolMap.get(item.poolName).push(item.match);
-      });
-      return {
-        evName,
-        pools: Array.from(poolMap.entries()).map(([poolName, matches]) => ({ poolName, matches }))
-      };
-    });
-  })() : !B.stage ? (() => {
-    // Event selected but no pool selected - group by pool
-    const poolMap = new Map();
-    list.forEach(m => {
-      const poolName = m.poolId ? (S.pub.pools.find(p => p.id === m.poolId)?.name || 'Unknown') : (m.stage || 'Unknown');
-      if (!poolMap.has(poolName)) poolMap.set(poolName, []);
-      poolMap.get(poolName).push(m);
-    });
-    return [{
-      evName: ev.name,
-      pools: Array.from(poolMap.entries()).map(([poolName, matches]) => ({ poolName, matches }))
-    }];
-  })() : [{ matches: list }];
-  
-  put(root, h('h2', null, 'Browse matches'),
-    h('div', { class: 'card' },
-      h('h3', null, 'Filters'),
-      h('p', { class: 'mut' }, 'Select an event to narrow down matches, then optionally choose a pool or stage.'),
-      h('div', { class: 'filter-group' },
-        sel('event', 'Event', P.events.map((e) => [e.id, e.name])),
-        ev ? sel('stage', 'Pool / stage', stages) : null,
-        ties.length ? sel('tie', 'Team tie', ties.map((t) => [t.id, `${t.label}: ${t.entryAId ? entryName(t.entryAId) : '?'} v ${t.entryBId ? entryName(t.entryBId) : '?'}`])) : null
-      ),
-      B.tie ? h('p', null, h('a', { href: '#/tie/' + B.tie }, 'Open tie page (create matches)')) : null
-    ),
-    groupedMatches.some(g => (ev && !B.stage) ? g.pools?.some(p => p.matches.length) : !ev ? g.pools?.some(p => p.matches.length) : g.matches.length) ? h('div', null, groupedMatches.map(g => {
-      if (!ev || (ev && !B.stage)) {
-        const evKey = g.evName;
-        const evExpanded = accordionState.get(evKey) !== false;
-        return h('div', null,
-          h('div', { class: 'accordion-header', style: 'margin-top: 20px', onclick: () => { accordionState.set(evKey, !evExpanded); rerender(); } },
-            h('span', { class: 'accordion-icon', style: 'transform: ' + (evExpanded ? 'rotate(90deg)' : 'rotate(-90deg)') }, '▾'),
-            h('span', null, g.evName + ' (' + (Array.isArray(g.pools) ? g.pools.reduce((sum, p) => sum + (p.matches ? p.matches.length : 0), 0) : 0) + ')')
-          ),
-          evExpanded ? (g.pools.map(p => {
-            const poolKey = evKey + '||' + p.poolName;
-            const poolExpanded = accordionState.get(poolKey) !== false;
-            return h('div', null,
-              h('div', { class: 'accordion-header pool-header', onclick: () => { accordionState.set(poolKey, !poolExpanded); rerender(); } },
-                h('span', { class: 'accordion-icon', style: 'transform: ' + (poolExpanded ? 'rotate(90deg)' : 'rotate(-90deg)') }, '▾'),
-                h('span', null, p.poolName + ' (' + (p.matches ? p.matches.length : 0) + ')')
-              ),
-              poolExpanded ? h('div', { class: 'grid' }, p.matches.map(withBtn)) : null
-            );
-          })) : null
-        );
-      }
-      return h('div', { class: 'grid' }, g.matches.map(withBtn));
-    })) : h('p', { class: 'mut' }, 'No matches to show'));
+  const base = !ev ? P.matches.filter((m) => m.state !== 'Scheduled') : !B.stage ? P.matches.filter((m) => m.eventId === ev.id && m.state !== 'Scheduled') : ev.type === 'team' ? (B.tie ? P.matches.filter((m) => m.tieId === B.tie) : P.matches.filter((m) => m.eventId === ev.id && inStage(m) && m.state !== 'Scheduled')) : P.matches.filter((m) => m.eventId === ev.id && inStage(m));
+  const tab = STATUS_TABS.find((t) => t[0] === B.status) || STATUS_TABS[0];
+  const list = base.filter(tab[2]).sort(byPriority);
 
-  // Team ties
-  if (tiesMine.length) put(root, h('h2', null, 'My team ties'), h('div', { class: 'grid' }, tiesMine.map(tieCard)));
+  // Live search filters cards in place so the input keeps focus while typing
+  const applySearch = (wrap) => {
+    wrap.querySelectorAll('.mc[data-q]').forEach((c) => { c.hidden = !!B.q && !c.dataset.q.includes(B.q); });
+    wrap.querySelectorAll('.rm-group').forEach((g) => { g.hidden = !g.querySelector('.mc[data-q]:not([hidden])') && !!g.querySelector('.mc[data-q]'); });
+    wrap.querySelector('.rm-empty').hidden = !!wrap.querySelector('.mc[data-q]:not([hidden])');
+  };
+  const filterCount = [B.event, B.stage, B.tie].filter(Boolean).length;
+  const summary = [ev?.name, B.stage && stages.find(([v]) => v === B.stage)?.[1], B.tie && ties.find((t) => t.id === B.tie)?.label].filter(Boolean).join(' · ') || 'All events';
+
+  const toolbar = h('div', { class: 'rm-toolbar' },
+    h('div', { class: 'rm-tabs', role: 'tablist' }, STATUS_TABS.map(([key, label, fn]) => {
+      const n = base.filter(fn).length;
+      return h('button', { type: 'button', role: 'tab', class: 'rm-tab' + (key === tab[0] ? ' on' : ''), 'aria-selected': String(key === tab[0]), onclick: () => { B.status = key; rerender(); } }, label, h('span', { class: 'rm-count' }, n));
+    })),
+    h('input', { type: 'search', class: 'rm-search', placeholder: 'Search team, player, match, court…', value: B.q, 'aria-label': 'Search matches', oninput: (e) => { B.q = e.target.value.trim().toLowerCase(); applySearch(results); } }));
+
+  const filters = h('details', { class: 'card rm-filters', open: B.open || null, ontoggle: (e) => { B.open = e.target.open; } },
+    h('summary', null, h('span', { class: 'rm-ftitle' }, '⚙ Filters', filterCount ? h('span', { class: 'rm-count' }, filterCount) : null), h('span', { class: 'mut rm-fsum' }, summary)),
+    h('div', { class: 'filter-group' },
+      sel('event', 'Event', P.events.map((e) => [e.id, e.name])),
+      ev ? sel('stage', 'Pool / stage', stages) : null,
+      ties.length ? sel('tie', 'Team tie', ties.map((t) => [t.id, `${t.label}: ${t.entryAId ? entryName(t.entryAId) : '?'} v ${t.entryBId ? entryName(t.entryBId) : '?'}`])) : null),
+    h('div', { class: 'row', style: 'margin-top:10px' },
+      B.tie ? h('a', { class: 'btn sm alt', href: '#/tie/' + B.tie }, 'Open tie page') : null,
+      filterCount ? h('button', { type: 'button', class: 'btn sm alt', onclick: () => { B.event = B.stage = B.tie = ''; rerender(); } }, 'Clear filters') : null));
+
+  // Group by event (no event chosen) or by pool/stage (event chosen, no stage); flat list otherwise
+  const groupKey = !ev ? (m) => ix.events[m.eventId]?.name || 'Unknown' : !B.stage ? groupName : null;
+  const groups = groupKey ? [...list.reduce((acc, m) => acc.set(groupKey(m), [...(acc.get(groupKey(m)) || []), m]), new Map())] : [];
+  const sub = (ms) => (!ev ? [...ms.reduce((acc, m) => acc.set(groupName(m), [...(acc.get(groupName(m)) || []), m]), new Map())] : [[null, ms]]);
+  const results = h('div', { class: 'rm-results' },
+    groupKey ? groups.map(([name, ms]) => {
+      const key = (ev?.id || '') + '|' + name, open = accordionState.get(key) !== false;
+      const live = ms.filter(isLive).length;
+      return h('section', { class: 'rm-group' },
+        h('button', { type: 'button', class: 'rm-ghead' + (open ? ' open' : ''), 'aria-expanded': String(open), onclick: () => { accordionState.set(key, !open); rerender(); } },
+          h('span', { class: 'accordion-icon' }, '▸'), h('span', { class: 'rm-gname' }, name),
+          live ? h('span', { class: 'badge live' }, live + ' live') : null, h('span', { class: 'rm-count' }, ms.length)),
+        open ? sub(ms).map(([pool, pms]) => h('div', null, pool && sub(ms).length > 1 ? h('div', { class: 'rm-sub' }, pool) : null, h('div', { class: 'grid' }, pms.map(card)))) : null);
+    }) : h('div', { class: 'grid' }, list.map(card)),
+    h('p', { class: 'mut rm-empty', hidden: list.some((m) => !B.q || searchText(m).includes(B.q)) || null }, list.length ? 'No matches match your search.' : `No matches in “${tab[1]}”.`));
+  if (B.q) results.querySelectorAll('.rm-group').forEach((g) => { g.hidden = !!g.querySelector('.mc[data-q]') && !g.querySelector('.mc[data-q]:not([hidden])'); });
+
+  put(root, h('h1', null, 'Matches'),
+    tiesMine.length ? h('div', null, h('h2', null, 'My team ties'), h('div', { class: 'grid' }, tiesMine.map(tieCard))) : null,
+    toolbar, filters, results);
 }
 
 // ---------------- Scoring console ----------------
@@ -265,94 +260,109 @@ export function scoring(root, { id }) {
 
     const r = E.replay(m.rules, m.setup, st.rallies), dbl = m.setup.doubles, pl = (s) => m['side' + s].playerIds.map(playerName);
     const who = (s, i) => (dbl ? pl(s)[i] : pl(s)[0] || teamLabel(m, s)), other = r.server === 'A' ? 'B' : 'A';
-    const team = (s) => h('div', { class: 'team' }, h('div', { class: 'nm' }, r.server === s && !r.over ? h('span', { class: 'dot' }) : null, sideLabel(m, s)), h('div', { class: 'gwn' }, r.wins[s]),
-      st.editingScore ? h('div', { class: 'big' },
-        h('input', { type: 'number', min: 0, value: r.score[s], id: 'edit-score-' + s, class: 'score-input' })
-      ) : h('div', { class: 'big editable-score', onclick: () => { 
-        if (m.state === 'Confirmed' && !['organiser', 'admin'].includes(u.role)) {
-          toast('Score editing not available on confirmed matches for referees', true);
-          return;
-        }
-        st.editingScore = true; draw(); 
-      } }, r.score[s])
-    );
     const live = m.state === 'In progress' || (m.state === 'Completed' && !r.over);
+    const startEdit = () => {
+      if (m.state === 'Confirmed' && !['organiser', 'admin'].includes(u.role)) return toast('Score editing not available on confirmed matches for referees', true);
+      st.editingScore = true; draw();
+    };
+    // Each team panel is the tap target; panels mirror the court (team A shown on the end it plays from)
+    const panel = (s) => {
+      const serving = r.server === s && !r.over, tap = !st.editingScore && !r.over;
+      const kids = [
+        h('div', { class: 'sc-who' }, m['side' + s].playerIds.length
+          ? [pl(s).map((n) => h('div', { class: 'sc-player' }, n)), m.tieId ? h('div', { class: 'sc-team' }, teamLabel(m, s)) : null]
+          : h('div', { class: 'sc-player' }, teamLabel(m, s))),
+        h('div', { class: 'sc-games' }, 'Games ', h('b', null, r.wins[s])),
+        st.editingScore ? h('input', { type: 'number', min: 0, inputmode: 'numeric', value: r.score[s], id: 'edit-score-' + s, class: 'score-input' }) : h('div', { class: 'sc-score' }, r.score[s]),
+        h('div', { class: 'sc-serve' + (serving ? '' : ' off') }, serving ? '🏸 Serving' : '\u00a0'),
+        tap ? h('div', { class: 'sc-plus' }, live ? 'Tap for +1' : '\u00a0') : null];
+      const cls = 'sc-panel ' + s.toLowerCase() + (serving ? ' serving' : '');
+      return tap ? h('button', { type: 'button', class: cls, disabled: !live, 'aria-label': 'Point to ' + sideLabel(m, s), onclick: () => point(s) }, kids) : h('div', { class: cls }, kids);
+    };
+    const saveEdit = async () => {
+      const scoreA = parseInt(document.getElementById('edit-score-A').value, 10);
+      const scoreB = parseInt(document.getElementById('edit-score-B').value, 10);
+      if (isNaN(scoreA) || isNaN(scoreB) || scoreA < 0 || scoreB < 0) {
+        toast('Please enter valid scores', true);
+        return;
+      }
+      if (!m.setup || m.state === 'Ready') {
+        toast('Match must be started first - complete the toss to begin scoring', true);
+        st.editingScore = false;
+        draw();
+        return;
+      }
+      if (scoreA === 0 && scoreB === 0 && st.rallies.length === 0) {
+        toast('Cannot set score to 0-0 on an active match - use the scoring buttons instead', true);
+        return;
+      }
+      // Simple validation: just check scores are reasonable
+      const maxScore = m.rules.points + (m.rules.cap || m.rules.points);
+      if (scoreA > maxScore || scoreB > maxScore) {
+        toast(`Score cannot exceed ${maxScore} points for this scoring rule`, true);
+        return;
+      }
+      // Build rallies from scratch with the new scores
+      const rallies = []; let t = Date.now();
+      let x = 0, y = 0;
+      while (x < scoreA || y < scoreB) {
+        if (x < scoreA) { rallies.push({ s: 'A', t: t++ }); x++; }
+        if (y < scoreB) { rallies.push({ s: 'B', t: t++ }); y++; }
+      }
+      st.rallies = rallies; st.dirty = true; st.editingScore = false; save(); draw();
+      try {
+        await sync();
+        toast('Score updated');
+      } catch (e) {
+        toast('Failed to update score: ' + (e.message || 'Invalid score for this rule set'), true);
+        // Revert on failure
+        st.editingScore = true;
+        draw();
+      }
+    };
     syncEl = h('span', { class: 'sync' });
     const rules = m.rules, brk = r.prompt === 'game_end' ? rules.breakSec : r.prompt?.startsWith('interval') ? 60 : 0;
     if (r.prompt && st.promptAt !== st.rallies.length) { st.promptAt = st.rallies.length; st.promptStart = Date.now(); }
-    const banner = r.prompt && r.prompt !== 'match_end' && st.dismissed !== st.rallies.length ? h('div', { class: 'banner' }, { interval: 'Interval', change_ends: 'Change ends', interval_change_ends: 'Interval and change ends', game_end: 'Game over: change ends' }[r.prompt], brk ? [' - ', h('span', { id: 'cd' }, brk + 's')] : null, ' ', h('button', { class: 'btn sm alt', onclick: () => { st.dismissed = st.rallies.length; draw(); } }, 'Dismiss')) : null;
+    const banner = r.prompt && r.prompt !== 'match_end' && st.dismissed !== st.rallies.length ? h('div', { class: 'banner sc-banner' }, h('span', null, { interval: 'Interval', change_ends: 'Change ends', interval_change_ends: 'Interval and change ends', game_end: 'Game over: change ends' }[r.prompt], brk ? [' - ', h('span', { id: 'cd' }, brk + 's')] : null), h('button', { class: 'btn sm alt', onclick: () => { st.dismissed = st.rallies.length; draw(); } }, 'Dismiss')) : null;
     clearInterval(tick); if (banner && brk) tick = setInterval(() => { const left = Math.max(0, brk - Math.floor((Date.now() - st.promptStart) / 1000)), c = document.getElementById('cd'); if (c) c.textContent = left + 's'; }, 500);
     const inc = { type: 'fault', side: 'A' }, end = { type: 'walkover', winner: 'A', reason: '' };
     const refs = S.pub.referees.filter((x) => x.id !== u.id), hand = { to: refs[0]?.id };
     root.replaceChildren();
+    const restartable = canRestart(m, P.matches);
+    const restartBtn = () => h('button', { class: 'btn alt red', onclick: () => { if (confirm2('Restart match? This will clear all points and start fresh.')) restartMatch(); } }, '↺ Restart match');
+    const order = r.endsA === 'right' ? ['B', 'A'] : ['A', 'B'];
     put(root,
-      h('div', { class: 'row sp' }, h('b', null, `${evOf(m).name} · ${m.label}`), h('span', { class: 'mut' }, `${m.court || ''} · ${rules.name} · ${m.state}`)),
-      h('div', { class: 'sb' }, team('A'), team('B')),
-      h('div', { class: 'row sp' }, syncEl, h('span', { class: 'mut' }, `Game ${r.gameNo}/${rules.games} · Team A on ${r.endsA}`)),
-      st.editingScore ? h('div', { class: 'row' },
-        h('button', { class: 'btn', onclick: async () => {
-          const scoreA = parseInt(document.getElementById('edit-score-A').value, 10);
-          const scoreB = parseInt(document.getElementById('edit-score-B').value, 10);
-          if (isNaN(scoreA) || isNaN(scoreB) || scoreA < 0 || scoreB < 0) {
-            toast('Please enter valid scores', true);
-            return;
-          }
-          if (!m.setup || m.state === 'Ready') {
-            toast('Match must be started first - complete the toss to begin scoring', true);
-            st.editingScore = false;
-            draw();
-            return;
-          }
-          if (scoreA === 0 && scoreB === 0 && st.rallies.length === 0) {
-            toast('Cannot set score to 0-0 on an active match - use the scoring buttons instead', true);
-            return;
-          }
-          // Simple validation: just check scores are reasonable
-          const maxScore = m.rules.points + (m.rules.cap || m.rules.points);
-          if (scoreA > maxScore || scoreB > maxScore) {
-            toast(`Score cannot exceed ${maxScore} points for this scoring rule`, true);
-            return;
-          }
-          // Build rallies from scratch with the new scores
-          const rallies = []; let t = Date.now();
-          let x = 0, y = 0;
-          while (x < scoreA || y < scoreB) {
-            if (x < scoreA) { rallies.push({ s: 'A', t: t++ }); x++; }
-            if (y < scoreB) { rallies.push({ s: 'B', t: t++ }); y++; }
-          }
-          st.rallies = rallies; st.dirty = true; st.editingScore = false; save(); draw();
-          try {
-            await sync();
-            toast('Score updated');
-          } catch (e) {
-            toast('Failed to update score: ' + (e.message || 'Invalid score for this rule set'), true);
-            // Revert on failure
-            st.editingScore = true;
-            draw();
-          }
-        } }, 'Save'), h('button', { class: 'btn alt', onclick: () => { st.editingScore = false; draw(); } }, 'Cancel')
-      ) : null,
+      h('div', { class: 'sc-head' },
+        h('a', { class: 'sc-back', href: '#/ref', 'aria-label': 'Back to matches' }, '←'),
+        h('div', { class: 'sc-title' }, h('b', null, `${evOf(m).name} · ${m.label}`), h('span', { class: 'mut' }, [m.court, rules.name, m.state].filter(Boolean).join(' · ')))),
+      h('div', { class: 'sc-info' },
+        h('span', { class: 'sc-chip' }, `Game ${r.gameNo}/${rules.games}`),
+        r.games.length ? h('span', { class: 'sc-chip' }, r.games.map((g) => g.join('-')).join('  ')) : null,
+        syncEl),
       banner,
-      r.over ? h('div', { class: 'card' }, h('h2', null, `Match finished: ${sideLabel(m, r.winner)} wins ${r.wins.A}-${r.wins.B}`), h('p', { class: 'mut' }, r.games.map((g) => g.join('-')).join('  ')),
-        h('div', { class: 'row' }, 
-          m.state === 'Confirmed' ? null : h('button', { class: 'btn', onclick: confirm }, 'Confirm result'),
-          h('button', { class: 'btn alt', onclick: undo }, 'Undo last point'),
-          canRestart(m, P.matches) ? h('button', { class: 'btn alt red', onclick: () => { if (confirm2('Restart match? This will clear all points and start fresh.')) restartMatch(); } }, 'Restart match') : h('span', { class: 'mut' }, 'Match locked (next level started)')
-        ))
-        : [h('p', { class: 'mut' }, `Serving: ${who(r.server, r.serverIdx)} from the ${r.court} court · Receiving: ${who(other, r.receiverIdx)}`),
-          h('div', { class: 'pts' }, h('button', { class: 'a', disabled: !live, onclick: () => point('A') }, '+1 ', sideLabel(m, 'A')), h('button', { class: 'b', disabled: !live, onclick: () => point('B') }, '+1 ', sideLabel(m, 'B'))),
-          h('div', { class: 'row' }, h('button', { class: 'btn alt', onclick: undo, disabled: !st.rallies.length }, '↶ Undo'),
-            m.state === 'Suspended' ? h('button', { class: 'btn', onclick: async () => { if (await run(() => api('POST', `/api/matches/${id}/start`, {}))) { await load(); draw(); } } }, 'Resume') : h('button', { class: 'btn alt', onclick: async () => { await sync(); if (await run(() => api('POST', `/api/matches/${id}/suspend`, {}))) { await load(); draw(); } } }, 'Suspend'), canRestart(m, P.matches) ? h('button', { class: 'btn alt red', onclick: () => { if (confirm2('Restart match? This will clear all points and start fresh.')) restartMatch(); } }, 'Restart match') : null)],
-      r.games.length && !r.over ? h('p', { class: 'mut' }, 'Games: ' + r.games.map((g) => g.join('-')).join('  ')) : null,
-      h('details', { class: 'card' }, h('summary', null, 'Faults, cards, injury, shuttle'),
+      !r.over && !st.editingScore ? h('div', { class: 'sc-servline' }, '🏸 ', h('b', null, who(r.server, r.serverIdx)), ` serves from ${r.court} → `, h('b', null, who(other, r.receiverIdx))) : null,
+      h('div', { class: 'sc-board' }, order.map(panel)),
+      st.editingScore ? h('div', { class: 'sc-actions two' },
+        h('button', { class: 'btn', onclick: saveEdit }, '✓ Save score'),
+        h('button', { class: 'btn alt', onclick: () => { st.editingScore = false; draw(); } }, 'Cancel'))
+      : r.over ? h('div', { class: 'card sc-result' }, h('h2', null, `🏆 ${teamLabel(m, r.winner)} wins ${r.wins.A}-${r.wins.B}`), h('p', { class: 'mut' }, r.games.map((g) => g.join('-')).join('  ')),
+        m.state === 'Confirmed' ? null : h('button', { class: 'btn sc-confirm', onclick: confirm }, '✓ Confirm result'),
+        h('div', { class: 'sc-actions two' }, h('button', { class: 'btn alt', onclick: undo }, '↶ Undo last point'), restartable ? restartBtn() : h('span', { class: 'mut' }, 'Match locked (next level started)')))
+      : h('div', { class: 'sc-actions' },
+        h('button', { class: 'btn alt', onclick: undo, disabled: !st.rallies.length }, '↶ Undo'),
+        m.state === 'Suspended' ? h('button', { class: 'btn', onclick: async () => { if (await run(() => api('POST', `/api/matches/${id}/start`, {}))) { await load(); draw(); } } }, '▶ Resume') : h('button', { class: 'btn alt', onclick: async () => { await sync(); if (await run(() => api('POST', `/api/matches/${id}/suspend`, {}))) { await load(); draw(); } } }, '⏸ Suspend'),
+        h('button', { class: 'btn alt', onclick: startEdit }, '✎ Edit')),
+      m.state === 'Completed' && m.result && m.result.type !== 'normal' ? h('div', { class: 'card' }, h('p', null, `Result recorded: ${m.result.type}, winner ${sideLabel(m, m.result.winner)}`), h('button', { class: 'btn sc-confirm', onclick: confirm }, '✓ Confirm result')) : null,
+      h('details', { class: 'card sc-more', open: st.more || null, ontoggle: (e) => { st.more = e.target.open; } }, h('summary', null, 'More options', h('span', { class: 'mut' }, 'Incidents · End early · Hand over' + (restartable && !r.over ? ' · Restart' : ''))),
+        h('h4', null, 'Faults, cards, injury, shuttle'),
         h('div', { class: 'form' }, h('label', null, 'Type', h('select', { onchange: (e) => (inc.type = e.target.value) }, ['fault', 'yellow card', 'red card', 'injury timeout', 'shuttle change'].map((x) => h('option', null, x)))), h('label', null, 'Side', h('select', { onchange: (e) => (inc.side = e.target.value) }, ['A', 'B'].map((s) => h('option', { value: s }, sideLabel(m, s))))),
-          h('button', { class: 'btn', onclick: () => run(() => api('POST', `/api/matches/${id}/incident`, inc), 'Logged') }, 'Add'))),
-      h('details', { class: 'card' }, h('summary', null, 'End match early (walkover, retirement, disqualification)'),
+          h('button', { class: 'btn', onclick: () => run(() => api('POST', `/api/matches/${id}/incident`, inc), 'Logged') }, 'Add')),
+        h('h4', null, 'End match early (walkover, retirement, disqualification)'),
         h('div', { class: 'form' }, h('label', null, 'Result', h('select', { onchange: (e) => (end.type = e.target.value) }, ['walkover', 'retired', 'disqualified'].map((x) => h('option', null, x)))), h('label', null, 'Winner', h('select', { onchange: (e) => (end.winner = e.target.value) }, ['A', 'B'].map((s) => h('option', { value: s }, sideLabel(m, s))))), h('label', null, 'Reason', h('input', { oninput: (e) => (end.reason = e.target.value) })),
-          h('button', { class: 'btn red', onclick: async () => { await sync(); if (confirm2('End the match as ' + end.type + '?') && (await run(() => api('POST', `/api/matches/${id}/end`, end), 'Recorded - confirm the result'))) { await load(); draw(); } } }, 'Record'))),
-      refs.length ? h('details', { class: 'card' }, h('summary', null, 'Hand over to another referee'), h('div', { class: 'form' }, h('label', null, 'Referee', h('select', { onchange: (e) => (hand.to = e.target.value) }, refs.map((x) => h('option', { value: x.id }, x.name)))), h('button', { class: 'btn alt', onclick: async () => { await sync(); if (await run(() => api('POST', `/api/matches/${id}/handover`, { toUserId: hand.to }), 'Handed over')) { await load(); go('#/ref'); } } }, 'Hand over'))) : null,
-      m.state === 'Completed' && m.result && m.result.type !== 'normal' ? h('div', { class: 'card' }, h('p', null, `Result recorded: ${m.result.type}, winner ${sideLabel(m, m.result.winner)}`), h('button', { class: 'btn', onclick: confirm }, 'Confirm result')) : null,
-      h('p', null, h('a', { href: '#/ref' }, '← My matches'), ' · ', h('a', { href: '#/match/' + id }, 'Public view')));
+          h('button', { class: 'btn red', onclick: async () => { await sync(); if (confirm2('End the match as ' + end.type + '?') && (await run(() => api('POST', `/api/matches/${id}/end`, end), 'Recorded - confirm the result'))) { await load(); draw(); } } }, 'Record')),
+        refs.length ? [h('h4', null, 'Hand over to another referee'), h('div', { class: 'form' }, h('label', null, 'Referee', h('select', { onchange: (e) => (hand.to = e.target.value) }, refs.map((x) => h('option', { value: x.id }, x.name)))), h('button', { class: 'btn alt', onclick: async () => { await sync(); if (await run(() => api('POST', `/api/matches/${id}/handover`, { toUserId: hand.to }), 'Handed over')) { await load(); go('#/ref'); } } }, 'Hand over'))] : null,
+        restartable && !r.over ? [h('h4', null, 'Restart'), restartBtn()] : null),
+      h('p', { class: 'sc-foot' }, h('a', { href: '#/ref' }, '← My matches'), ' · ', h('a', { href: '#/match/' + id }, 'Public view')));
     updSync();
   }
   const confirm2 = (t) => window.confirm(t);

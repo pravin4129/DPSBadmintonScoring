@@ -1094,11 +1094,7 @@ const loadLineup = (tieId, entryId, kind = 'lineup') => { const l = db.lineups.f
 const tieSide = (t, entryId) => (t.entryAId === entryId ? 'A' : t.entryBId === entryId ? 'B' : null);
 
 route('GET', '/api/my/squad', (c) => {
-  role(c, 'captain');
-  console.log('DEBUG /api/my/squad - c.u:', JSON.stringify(c.u));
-  console.log('DEBUG /api/my/squad - c.u.entryId:', c.u.entryId);
-  const e = must('entries', c.u.entryId, 'Team');
-  console.log('DEBUG /api/my/squad - entry found:', e.id);
+  role(c, 'captain'); const e = must('entries', c.u.entryId, 'Team');
   const squad = squadOf(e).map(({ id, name, gender }) => ({ id, name, gender }));
   const plan = loadLineup(null, e.id, 'plan');
   return { entry: { id: e.id, name: e.name, eventId: e.eventId }, squad, plan };

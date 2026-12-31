@@ -34,7 +34,28 @@ export function tieCard(t) {
 }
 
 // ---------- Live board ----------
-const F = { event: '', pool: '', court: '', entry: '', player: '', mine: false };
+const F = { event: '', pool: '', court: '', entry: '', player: '', mine: false, open: false, tab: 'next' };
+
+// Scoreboard-style card for a match in play: names, finished games, current points
+export function liveCard(m) {
+  const ev = evOf(m), L = m.live || {}, fol = follows.get(), games = L.games || [];
+  const row = (s) => {
+    const i = s === 'A' ? 0 : 1, side = m['side' + s], o = s === 'A' ? 'B' : 'A', pts = L.score?.[s] ?? 0;
+    return h('div', { class: 'lc-row' + (L.server === s ? ' srv' : '') },
+      h('span', { class: 'lc-dot', title: L.server === s ? 'Serving' : '' }),
+      h('div', { class: 'lc-who' },
+        side.playerIds.length ? [h('div', { class: 'lc-pl' }, side.playerIds.map(playerName).join(' / ')), m.tieId ? h('div', { class: 'lc-team' }, teamLabel(m, s)) : null] : h('div', { class: 'lc-pl' }, teamLabel(m, s))),
+      side.entryId ? h('button', { class: 'star' + (fol.has(side.entryId) ? ' on' : ''), title: 'Follow', onclick: (e) => { e.stopPropagation(); follows.toggle(side.entryId); rerender(); } }, '★') : null,
+      h('div', { class: 'lc-games' }, games.map((g) => h('span', { class: g[i] > g[1 - i] ? 'w' : '' }, g[i]))),
+      h('div', { class: 'lc-pts' + (pts > (L.score?.[o] ?? 0) ? ' lead' : '') }, pts));
+  };
+  const note = [`Game ${L.gameNo || 1}`, L.prompt && L.prompt !== 'match_end' ? L.prompt.replace(/_/g, ' ') : null, m.scorerName ? `Scorer: ${m.scorerName}` : null].filter(Boolean).join(' · ');
+  return h('div', { class: 'card lc' + (m.state === 'Suspended' ? ' susp' : ''), onclick: () => go('#/match/' + m.id) },
+    h('div', { class: 'lc-top' }, badge(m), h('span', { class: 'lc-ev' }, `${ev?.name || ''} · ${m.label}`), m.court ? h('span', { class: 'lc-court' }, m.court) : null),
+    row('A'), row('B'),
+    h('div', { class: 'lc-foot' }, note));
+}
+
 export function liveBoard(root) {
   const P = S.pub, fol = follows.get();
   const pass = (m) => {
@@ -47,18 +68,34 @@ export function liveBoard(root) {
   const live = ms.filter(isLive), next = ms.filter((m) => m.state === 'Ready').sort((a, b) => (a.time || 'z').localeCompare(b.time || 'z')).slice(0, 12);
   const done = ms.filter((m) => m.state === 'Confirmed').sort((a, b) => (b.confirmedAt || '').localeCompare(a.confirmedAt || '')).slice(0, 8);
   const ties = P.ties.filter((t) => t.entryAId && t.entryBId && t.state !== 'Completed' && (!F.event || t.eventId === F.event) && (!F.pool || t.poolId === F.pool) && (!F.court || t.court === F.court) && (!F.entry || [t.entryAId, t.entryBId].includes(F.entry)) && !F.player && (!F.mine || [t.entryAId, t.entryBId].some((i) => fol.has(i)))).slice(0, 8);
-  put(root, h('h1', null, 'Live board'),
-    h('div', { class: 'card form' },
-      sel('event', P.events.map((e) => [e.id, e.name]), 'Event'),
-      sel('pool', P.pools.filter((p) => !F.event || p.eventId === F.event).map((p) => [p.id, `${ix.events[p.eventId]?.name} · ${p.name}`]), 'Pool'),
-      sel('court', P.tournament.courts.map((c) => [c, c]), 'Court'),
-      sel('entry', P.entries.filter((e) => !F.event || e.eventId === F.event).map((e) => [e.id, e.name]), 'Team / pair / player'),
-      sel('player', P.players.map((p) => [p.id, p.name]), 'Player'),
-      h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: F.mine, onchange: (e) => { F.mine = e.target.checked; rerender(); } }), `Followed only (${fol.size}) ★`)),
-    h('h2', null, `Live now (${live.length})`), live.length ? h('div', { class: 'grid' }, live.map(matchCard)) : h('p', { class: 'mut' }, 'No matches running.'),
-    next.length ? [h('h2', null, 'Up next'), h('div', { class: 'grid' }, next.map(matchCard))] : null,
-    ties.length ? [h('h2', null, 'Team ties'), h('div', { class: 'grid' }, ties.map(tieCard))] : null,
-    done.length ? [h('h2', null, 'Recent results'), h('div', { class: 'grid' }, done.map(matchCard))] : null);
+  live.sort((a, b) => (a.state === 'Suspended') - (b.state === 'Suspended') || (a.court || 'z').localeCompare(b.court || 'z', undefined, { numeric: true }));
+  const active = ['event', 'pool', 'court', 'entry', 'player'].filter((k) => F[k]);
+  const names = { event: (v) => ix.events[v]?.name, pool: (v) => P.pools.find((p) => p.id === v)?.name, court: (v) => v, entry: (v) => entryName(v), player: (v) => playerName(v) };
+  const clear = (k) => { F[k] = ''; if (k === 'event') F.pool = ''; rerender(); };
+  const tabs = [['next', 'Up next', next, matchCard], ['ties', 'Team ties', ties, tieCard], ['done', 'Results', done, matchCard]].filter((t) => t[2].length);
+  const tab = tabs.find((t) => t[0] === F.tab) || tabs[0];
+
+  put(root,
+    h('div', { class: 'lb-head' }, h('h1', null, 'Live board'), live.length ? h('span', { class: 'badge live' }, `${live.length} live`) : null),
+    h('div', { class: 'lb-bar' },
+      h('div', { class: 'lb-seg' },
+        h('button', { type: 'button', class: !F.mine ? 'on' : '', onclick: () => { F.mine = false; rerender(); } }, 'All matches'),
+        h('button', { type: 'button', class: F.mine ? 'on' : '', onclick: () => { F.mine = true; rerender(); } }, `★ Following (${fol.size})`)),
+      h('details', { class: 'lb-filters', open: F.open || null, ontoggle: (e) => { F.open = e.target.open; } },
+        h('summary', null, '⚙ Filters', active.length ? h('span', { class: 'rm-count' }, active.length) : null),
+        h('div', { class: 'lb-fgrid' },
+          sel('event', P.events.map((e) => [e.id, e.name]), 'Event'),
+          sel('pool', P.pools.filter((p) => !F.event || p.eventId === F.event).map((p) => [p.id, `${ix.events[p.eventId]?.name} · ${p.name}`]), 'Pool'),
+          sel('court', P.tournament.courts.map((c) => [c, c]), 'Court'),
+          sel('entry', P.entries.filter((e) => !F.event || e.eventId === F.event).map((e) => [e.id, e.name]), 'Team / pair'),
+          sel('player', P.players.map((p) => [p.id, p.name]), 'Player')))),
+    active.length ? h('div', { class: 'lb-chips' }, active.map((k) => h('button', { type: 'button', class: 'lb-chip', title: 'Remove filter', onclick: () => clear(k) }, names[k](F[k]) || F[k], ' ✕')),
+      active.length > 1 ? h('button', { type: 'button', class: 'lb-chip clear', onclick: () => { active.forEach((k) => (F[k] = '')); rerender(); } }, 'Clear all') : null) : null,
+    h('h2', { class: 'lb-sec' }, h('span', { class: 'lb-pulse' }), `Live now`, h('span', { class: 'rm-count' }, live.length)),
+    live.length ? h('div', { class: 'lb-live' }, live.map(liveCard)) : h('div', { class: 'card lb-empty mut' }, F.mine || active.length ? 'No live matches for these filters.' : 'No matches running right now.'),
+    tabs.length ? [
+      h('div', { class: 'tabs lb-tabs' }, tabs.map(([k, label, list]) => h('button', { type: 'button', class: k === tab[0] ? 'on' : '', onclick: () => { F.tab = k; rerender(); } }, label, ' ', h('span', { class: 'rm-count' }, list.length)))),
+      h('div', { class: 'grid' }, tab[2].map(tab[3]))] : null);
 }
 
 // ---------- Events ----------

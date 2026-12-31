@@ -1,5 +1,5 @@
 import { put, h, api, session, setSession, run, toast } from './util.js';
-import { S, load, mergeMatch, go } from './store.js';
+import { S, load, mergeMatch, go, entryName } from './store.js';
 import * as P from './views-public.js';
 import * as A from './views-admin.js';
 import * as R from './views-referee.js';
@@ -39,7 +39,14 @@ function nav(path) {
     u ? h('a', { href: '#/login', title: 'Sign out', onclick: async (e) => { e.preventDefault(); setSession(null, null); try { await load(); } catch { /* offline */ } go('#/login'); } }, 'Logout') : h('a', { href: '#/login' }, 'Sign in'));
   const who = document.getElementById('who');
   who.hidden = !u;
-  if (u) who.textContent = u.role.charAt(0).toUpperCase() + u.role.slice(1);
+  if (u) {
+    if (u.role === 'captain' && u.entryId) {
+      const entry = S.pub.entries.find(e => e.id === u.entryId);
+      who.textContent = entry ? entry.name : 'Captain';
+    } else {
+      who.textContent = u.role.charAt(0).toUpperCase() + u.role.slice(1);
+    }
+  }
 }
 
 function login(rootEl) {

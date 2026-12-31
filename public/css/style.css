@@ -5,8 +5,8 @@ body { margin: 0; font: 16px/1.4 system-ui, -apple-system, Segoe UI, Roboto, san
 a { color: var(--blue); text-decoration: none; }
 .top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 8px; background: var(--g); color: #fff; padding: 8px 12px; padding-top: calc(8px + env(safe-area-inset-top)); }
 .top a { color: #fff; }
-.brand { font-weight: 700; white-space: nowrap; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; }
-.who { background: rgba(255,255,255,.2); padding: 3px 10px; border-radius: 99px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.brand { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.who { background: rgba(255,255,255,.2); padding: 3px 10px; border-radius: 99px; font-size: 13px; font-weight: 600; white-space: nowrap; margin-left: auto; }
 .who[hidden] { display: none; }
 .login-wrap { min-height: calc(100vh - 140px); display: flex; align-items: center; justify-content: center; }
 .login-card { width: 100%; max-width: 400px; padding: 28px 24px; border-radius: 16px; box-shadow: 0 10px 30px rgba(11,107,79,.15); border-top: 5px solid var(--g); }

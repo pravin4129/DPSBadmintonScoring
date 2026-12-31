@@ -91,7 +91,11 @@ function connect() {
 function setNet(on) { document.getElementById('net').className = 'net' + (on ? '' : ' off'); }
 window.addEventListener('online', () => { setNet(true); refresh(); });
 window.addEventListener('offline', () => setNet(false));
-window.addEventListener('hashchange', () => { window.scrollTo(0, 0); render(); });
+const closeMenu = () => { document.getElementById('nav').classList.remove('open'); document.getElementById('burger').setAttribute('aria-expanded', 'false'); };
+document.getElementById('burger').addEventListener('click', () => { const o = document.getElementById('nav').classList.toggle('open'); document.getElementById('burger').setAttribute('aria-expanded', String(o)); });
+document.getElementById('nav').addEventListener('click', (e) => { if (e.target.closest('a')) closeMenu(); });
+document.addEventListener('click', (e) => { if (!e.target.closest('.top')) closeMenu(); });
+window.addEventListener('hashchange', () => { closeMenu(); window.scrollTo(0, 0); render(); });
 window.addEventListener('rerender', render);
 
 (async () => {

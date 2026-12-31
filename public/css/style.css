@@ -139,6 +139,14 @@ label.chk input { min-height: auto; }
 .badge.semi-finalist { background: linear-gradient(135deg, #9333ea, #7c3aed); color: #fff; box-shadow: 0 2px 4px rgba(147, 51, 234, 0.3); font-weight: 600; }
 .badge.quarter-finalist { background: linear-gradient(135deg, #3b82f6, #2563eb); color: #fff; box-shadow: 0 2px 4px rgba(59, 130, 246, 0.3); font-weight: 600; }
 @keyframes pulse { 50% { opacity: .55; } }
+.burger { display: none; margin-left: auto; appearance: none; border: 0; background: rgba(255,255,255,.18); color: #fff; font-size: 24px; line-height: 1; width: 44px; height: 40px; border-radius: 8px; cursor: pointer; }
+@media (max-width: 700px) {
+  .burger { display: block; }
+  .top { flex-wrap: wrap; }
+  .top nav { display: none; flex-direction: column; width: 100%; margin-left: 0; overflow: visible; gap: 2px; padding: 6px 0 4px; order: 5; }
+  .top nav.open { display: flex; }
+  .top nav a { padding: 14px 12px; font-size: 16px; border-radius: 8px; border-top: 1px solid rgba(255,255,255,.12); }
+}
 .tabs { display: flex; gap: 4px; overflow-x: auto; margin-bottom: 10px; border-bottom: 1px solid var(--line); }
 .tabs button { border: 0; background: none; padding: 8px 14px; font: inherit; cursor: pointer; border-bottom: 3px solid transparent; color: var(--mut); white-space: nowrap; }
 .tabs button.on { border-color: var(--g); color: var(--g); font-weight: 600; }

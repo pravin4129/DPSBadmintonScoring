@@ -17,7 +17,7 @@ const PORT = +process.env.PORT || 3000;
 const SCHEMA = 1;
 const now = () => new Date().toISOString();
 const DEFAULT_PASSWORD = process.env.DEFAULT_PASSWORD || '123456';
-const ROLE_PASSWORDS = { admin: process.env.ADMIN_PASSWORD, organiser: process.env.ORGANISER_PASSWORD, referee: process.env.REFEREE_PASSWORD, captain: process.env.CAPTAIN_PASSWORD };
+const ROLE_PASSWORDS = { admin: process.env.ADMIN_PASSWORD, organiser: process.env.ORGANISER_PASSWORD, referee: process.env.REFEREE_PASSWORD, captain: process.env.CAPTAIN_PASSWORD, player: process.env.PLAYER_PASSWORD };
 const pwFor = (role) => ROLE_PASSWORDS[role] || DEFAULT_PASSWORD;
 
 class HttpError extends Error { constructor(status, msg, extra) { super(msg); this.status = status; this.extra = extra; } }
@@ -938,7 +938,7 @@ route('POST', '/api/users', (c) => {
   role(c, 'organiser', 'admin'); const b = c.b;
   if (!/^[\w.-]{3,}$/.test(b.username || '')) throw bad('username: at least 3 letters/digits');
   if (String(b.password || '').length < 4) throw bad('password: at least 4 characters');
-  if (!['organiser', 'referee', 'captain'].includes(b.role)) throw bad('bad role');
+  if (!['organiser', 'referee', 'captain', 'player'].includes(b.role)) throw bad('bad role');
   if (db.users.some((x) => x.username === b.username)) throw bad('username already exists');
   if (b.role === 'captain' && !by('entries', b.entryId)) throw bad('captain needs a team entry');
   tx(['users'], () => db.users.push({ id: nextId('U'), username: b.username, role: b.role, name: b.name || b.username, entryId: b.role === 'captain' ? b.entryId : null, ...hashPw(b.password) }));

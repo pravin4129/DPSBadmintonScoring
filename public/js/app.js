@@ -52,7 +52,7 @@ function login(rootEl) {
     const password = f.password.value;
     const r = await run(() => api('POST', '/api/login', { username, password }));
     if (!r) return; setSession(r.token, r.user); await load();
-    go({ organiser: '#/admin', referee: '#/ref', captain: '#/captain', admin: '#/admin' }[r.user.role] || '#/');
+    go({ organiser: '#/admin', referee: '#/ref', captain: '#/captain', admin: '#/admin', player: '#/' }[r.user.role] || '#/');
   } },
   h('h1', null, 'Sign in'), h('p', { class: 'mut' }, 'Select your role and sign in. Default password: 123456'),
   h('div', { class: 'form' },
@@ -63,6 +63,7 @@ function login(rootEl) {
       h('option', { value: 'organiser' }, 'Organiser'),
       h('option', { value: 'referee' }, 'Referee'),
       h('option', { value: 'captain' }, 'Captain'),
+      h('option', { value: 'player' }, 'Player'),
       h('option', { value: 'admin' }, 'Admin')
     )),
     h('div', { id: 'team-select', style: 'display:none' },

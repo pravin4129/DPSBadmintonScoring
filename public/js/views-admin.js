@@ -105,7 +105,7 @@ Pool matches go back to the start state, all scores/results are erased, and the 
     } }, 'Reset all passwords to 123456'),
     h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['Username', 'Name', 'Role', 'Team', ''].map((x) => h('th', null, x)))),
     h('tbody', null, A.users.map((x) => h('tr', null, h('td', null, x.username), h('td', null, x.name), h('td', null, x.role), h('td', null, x.entryId ? entryName(x.entryId) : ''), h('td', null, h('button', { class: 'btn sm red', onclick: () => confirm('Delete user ' + x.username + '?') && act(() => api('DELETE', '/api/users/' + x.id), 'Deleted') }, 'Delete')))))),
-    h('h3', null, 'Add user'), h('div', { class: 'form' }, field('Username', (u.username = inp())), field('Password', (u.password = inp({ type: 'password' }))), field('Display name', (u.name = inp())), field('Role', (u.role = sel([['referee', 'Referee'], ['captain', 'Team captain'], ['organiser', 'Organiser']], 'referee'))),
+    h('h3', null, 'Add user'), h('div', { class: 'form' }, field('Username', (u.username = inp())), field('Password', (u.password = inp({ type: 'password' }))), field('Display name', (u.name = inp())), field('Role', (u.role = sel([['referee', 'Referee'], ['captain', 'Team captain'], ['organiser', 'Organiser'], ['player', 'Player']], 'referee'))),
       field('Team (captains)', (u.entry = sel([['', '-'], ...teams.map((x) => [x.id, x.name])], ''))), h('button', { class: 'btn', onclick: () => act(() => api('POST', '/api/users', { username: u.username.value, password: u.password.value, name: u.name.value, role: u.role.value, entryId: u.entry.value }), 'User added') }, 'Add')));
 
   // DPS Team Event entries

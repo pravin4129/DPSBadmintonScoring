@@ -83,9 +83,9 @@ export function myMatches(root) {
       sel('event', 'Event', P.events.map((e) => [e.id, e.name])),
       ev ? sel('stage', 'Pool / stage', stages) : null,
       ties.length ? sel('tie', 'Team tie', ties.map((t) => [t.id, `${t.label}: ${t.entryAId ? entryName(t.entryAId) : '?'} v ${t.entryBId ? entryName(t.entryBId) : '?'}`])) : null),
-    h('div', { class: 'row', style: 'margin-top:10px' },
-      B.tie ? h('a', { class: 'btn sm alt', href: '#/tie/' + B.tie }, 'Open tie page') : null,
-      filterCount ? h('button', { type: 'button', class: 'btn sm alt', onclick: () => { B.event = B.stage = B.tie = ''; rerender(); } }, 'Clear filters') : null));
+    h('div', { class: 'rm-factions' },
+      B.tie ? h('a', { class: 'btn', href: '#/tie/' + B.tie }, 'Open tie page') : null,
+      filterCount ? h('button', { type: 'button', class: 'btn', onclick: () => { B.event = B.stage = B.tie = ''; rerender(); } }, '✕ Clear filters') : null));
 
   // Group by event (no event chosen) or by pool/stage (event chosen, no stage); flat list otherwise
   const groupKey = !ev ? (m) => ix.events[m.eventId]?.name || 'Unknown' : !B.stage ? groupName : null;

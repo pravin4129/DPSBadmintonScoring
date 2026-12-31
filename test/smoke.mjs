@@ -121,6 +121,8 @@ r = await call('POST', `/api/ties/${tie.id}/create-match`, { slot: 'MS1' }, admi
 await call('PUT', `/api/ties/${tie.id}/lineup`, { slots: mk(sB) }, tB);
 r = await call('POST', `/api/ties/${tie.id}/create-match`, { slot: 'MS1' }, admin); assert.equal(r.status, 200, JSON.stringify(r.data));
 pub = (await call('GET', '/api/public')).data;
+{ const L = mk(sA); r = await call('PUT', `/api/ties/${tie.id}/lineup`, { slots: { ...L, MS1: L.MS2, MS2: L.MS1, XD1: [L.MS2[0], L.XD1[1]] } }, tA); }
+ok('created match players cannot change', () => { assert.equal(r.status, 400); assert.match(r.data.error, /MS1/); });
 ok('AC-21 only MS1 players revealed', () => { const ms1 = pub.matches.find((m) => m.tieId === tie.id && m.slot === 'MS1'); assert.equal(ms1.state, 'Ready'); assert.equal(ms1.sideA.playerIds.length, 1); assert.ok(pub.matches.filter((m) => m.tieId === tie.id && m.slot !== 'MS1').every((m) => !m.sideA.playerIds.length)); });
 // forfeits + stop at win: forfeit 4 matches for A
 for (const slot of ['WS1', 'MS2', 'WD1', 'MD1']) { const m = pub.matches.find((x) => x.tieId === tie.id && x.slot === slot); r = await call('POST', `/api/matches/${m.id}/end`, { type: 'forfeited', winner: 'A', reason: 'injury' }, admin); assert.equal(r.status, 200, JSON.stringify(r.data)); }

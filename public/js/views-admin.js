@@ -11,6 +11,35 @@ const sel = (list, cur, o = {}) => h('select', o, opts(list, cur));
 const DEFAULT_AGE_CUTOFF = '2027-01-01';
 const ageOnDate = (dob, cutoff) => { const d = new Date(dob), c = new Date(cutoff); let a = c.getFullYear() - d.getFullYear(); const m = c.getMonth() - d.getMonth(); if (m < 0 || (m === 0 && c.getDate() < d.getDate())) a--; return a; };
 
+// Touch drag & drop (HTML5 drag events don't fire on phones): press and hold an item, then drag it
+// onto any element with a data-drop attribute. A quick swipe still scrolls the page.
+function touchDrag(el, onDrop) {
+  let timer = null, ghost = null, over = null, sx = 0, sy = 0, dx = 0, dy = 0;
+  const mark = (z) => { if (over !== z) { over?.classList.remove('drop-over'); z?.classList.add('drop-over'); over = z; } };
+  const end = () => { clearTimeout(timer); timer = null; ghost?.remove(); ghost = null; el.classList.remove('dragging'); mark(null); };
+  el.addEventListener('touchstart', (e) => {
+    if (e.target.closest('select, button')) return;
+    const t = e.touches[0]; sx = t.clientX; sy = t.clientY;
+    timer = setTimeout(() => {
+      const r = el.getBoundingClientRect(); dx = sx - r.left; dy = sy - r.top;
+      ghost = el.cloneNode(true); ghost.classList.add('drag-ghost');
+      Object.assign(ghost.style, { width: r.width + 'px', left: r.left + 'px', top: r.top + 'px' });
+      document.body.append(ghost); el.classList.add('dragging'); navigator.vibrate?.(15);
+    }, 250);
+  }, { passive: true });
+  el.addEventListener('touchmove', (e) => {
+    const t = e.touches[0];
+    if (!ghost) { if (Math.hypot(t.clientX - sx, t.clientY - sy) > 8) clearTimeout(timer); return; }
+    e.preventDefault();
+    Object.assign(ghost.style, { left: t.clientX - dx + 'px', top: t.clientY - dy + 'px' });
+    mark(document.elementFromPoint(t.clientX, t.clientY)?.closest('[data-drop]') || null);
+    if (t.clientY < 90) scrollBy(0, -14); else if (t.clientY > innerHeight - 60) scrollBy(0, 14);
+  }, { passive: false });
+  el.addEventListener('touchend', () => { const z = ghost && over; end(); if (z) onDrop(z.dataset.drop); });
+  el.addEventListener('touchcancel', end);
+  el.addEventListener('contextmenu', (e) => { if (timer || ghost) e.preventDefault(); });
+}
+
 const TEMPLATES = {
   players: 'player_id,name,gender,category,date_of_birth,flat,phone,email,club\nP001,Aarav Kumar,M,Men,1995-04-12,A044,,,DPS\nP002,Anaya Sharma,F,Women,1996-08-30,B026,,,DPS\nP003,Riyaan Khatai,M,Under 10 Boys,2016-12-15,A001,,,DPS\nP004,Tanishi Pal,F,Under 10 Girls,2016-03-20,A002,,,DPS',
   singles: 'player_id,seed\nP001,1\nP002,',
@@ -631,6 +660,34 @@ export function eventAdmin(root) {
   // For singles events, get player entries (calculated dynamically)
   const getPlayerEntries = () => isSingles ? A.entries.filter(e => e.eventId === eventId && e.playerIds && e.playerIds.length > 0) : eventEntries;
 
+  // Pool allocation: mouse drag (desktop), press-and-hold drag (touch) or the "Move to" picker
+  const poolOf = (entryId) => eventPools.find((p) => p.entryIds.includes(entryId))?.id || '';
+  const moveTo = async (entryId, poolId) => {
+    if ((poolId || '') === poolOf(entryId)) return;
+    const pool = eventPools.find((p) => p.id === poolId);
+    try {
+      if (await run(() => api('POST', '/api/pools/move', { entryId, poolId: poolId || null }))) { toast(pool ? 'Moved to ' + pool.name : 'Moved to unassigned'); await load(); rerender(); }
+    } catch (err) { toast('Cannot move: ' + err.message + (pool ? '. Delete fixtures first.' : ''), true); }
+  };
+  const dropZone = (poolId, cls, ...kids) => h('div', {
+    class: 'pool-zone ' + cls, 'data-drop': poolId,
+    ondragover: (e) => { e.preventDefault(); e.currentTarget.classList.add('drop-over'); },
+    ondragleave: (e) => e.currentTarget.classList.remove('drop-over'),
+    ondrop: (e) => { e.preventDefault(); e.currentTarget.classList.remove('drop-over'); const id = e.dataTransfer.getData('text/plain'); if (id) moveTo(id, poolId); },
+  }, ...kids);
+  const poolItem = (t) => {
+    const li = h('li', {
+      class: 'pool-item', draggable: 'true',
+      ondragstart: (e) => { e.dataTransfer.setData('text/plain', t.id); e.dataTransfer.effectAllowed = 'move'; e.currentTarget.classList.add('dragging'); },
+      ondragend: (e) => e.currentTarget.classList.remove('dragging'),
+    },
+      h('span', { class: 'pool-grip', 'aria-hidden': 'true' }, '⠿'),
+      h('span', { class: 'pool-name' }, t.name),
+      sel([['', 'Unassigned'], ...eventPools.map((p) => [p.id, p.name])], poolOf(t.id), { class: 'pool-move', 'aria-label': 'Move ' + t.name + ' to', onchange: (e) => moveTo(t.id, e.target.value) }));
+    touchDrag(li, (poolId) => moveTo(t.id, poolId));
+    return li;
+  };
+
   put(root, h('h1', null, event.name),
     h('div', { class: 'card' },
       h('h2', null, 'Event Details'),
@@ -645,7 +702,7 @@ export function eventAdmin(root) {
         h('strong', null, 'How to reassign ' + (isSingles ? 'players' : 'teams') + ' (Drag & Drop):'),
         h('ol', { style: 'margin:5px 0;padding-left:20px' },
           h('li', null, 'Go to "Fixtures" section and click "Delete Fixtures" to remove all pool matches'),
-          h('li', null, 'Drag a ' + (isSingles ? 'player' : 'team') + ' from one pool box and drop it into another'),
+          h('li', null, 'Drag a ' + (isSingles ? 'player' : 'team') + ' from one pool box and drop it into another (on a phone: press and hold, then drag, or pick the pool from its dropdown)'),
           h('li', null, 'Drag a ' + (isSingles ? 'player' : 'team') + ' to "Unassigned ' + (isSingles ? 'Players' : 'Teams') + '" to remove it from pools'),
           h('li', null, 'Click "Generate Fixtures" in the Fixtures section to create match schedule')
         ),
@@ -675,27 +732,7 @@ export function eventAdmin(root) {
             }).filter(Boolean) : poolEntries;
             const currentEntries = getPlayerEntries();
             const filteredPoolItems = poolItems.filter(item => currentEntries.some(e => e.id === item.id));
-            return h('div', {
-              style: 'flex:1;min-width:250px;border:2px solid var(--line);border-radius:8px;padding:15px;background:#f9f9f9',
-              ondragover: (e) => { e.preventDefault(); e.currentTarget.style.background = '#e8f5e9'; },
-              ondragleave: (e) => { e.currentTarget.style.background = '#f9f9f9'; },
-              ondrop: async (e) => {
-                e.preventDefault();
-                e.currentTarget.style.background = '#f9f9f9';
-                const entryId = e.dataTransfer.getData('text/plain');
-                if (!entryId) return;
-                try {
-                  const result = await run(() => api('POST', '/api/pools/move', { entryId, poolId: p.id }));
-                  if (result) {
-                    toast('Team moved to ' + p.name);
-                    await load();
-                    rerender();
-                  }
-                } catch (err) {
-                  toast('Cannot move: ' + err.message + '. Delete fixtures first.', true);
-                }
-              }
-            },
+            return dropZone(p.id, 'pool',
               h('div', { class: 'row sp' }, h('h4', null, p.name, ' (', filteredPoolItems.length, ')'),
                 h('button', { class: 'btn sm red', onclick: async () => {
                   if (!confirm(`Delete ${p.name}? Its ${isSingles ? 'players' : 'teams'} become unassigned.`)) return;
@@ -713,45 +750,12 @@ export function eventAdmin(root) {
                   } }, 'Save'));
               })(),
               filteredPoolItems.length === 0 ? h('em', { class: 'mut' }, 'No ' + (isSingles ? 'players' : 'teams')) :
-              h('ul', { style: 'margin:10px 0;padding-left:20px' }, filteredPoolItems.map(t =>
-                h('li', {
-                  style: 'padding:5px;background:white;border-radius:4px;margin-bottom:5px;cursor:grab;border:1px solid var(--line)',
-                  draggable: 'true',
-                  ondragstart: (e) => {
-                    e.dataTransfer.setData('text/plain', t.id);
-                    e.dataTransfer.effectAllowed = 'move';
-                    e.currentTarget.style.opacity = '0.5';
-                  },
-                  ondragend: (e) => {
-                    e.currentTarget.style.opacity = '1';
-                  }
-                }, t.name)
-              ))
+              h('ul', { class: 'pool-list' }, filteredPoolItems.map(poolItem))
             );
           }),
-          h('div', {
-            style: 'flex:1;min-width:250px;border:2px dashed var(--line);border-radius:8px;padding:15px;background:#fff8e1',
-            ondragover: (e) => { e.preventDefault(); e.currentTarget.style.background = '#fff3e0'; },
-            ondragleave: (e) => { e.currentTarget.style.background = '#fff8e1'; },
-            ondrop: async (e) => {
-              e.preventDefault();
-              e.currentTarget.style.background = '#fff8e1';
-              const entryId = e.dataTransfer.getData('text/plain');
-              if (!entryId) return;
-              try {
-                const result = await run(() => api('POST', '/api/pools/move', { entryId, poolId: null }));
-                if (result) {
-                  toast('Moved to unassigned');
-                  await load();
-                  rerender();
-                }
-              } catch (err) {
-                toast('Cannot move: ' + err.message, true);
-              }
-            }
-          },
+          dropZone('', 'unassigned',
             h('h4', null, 'Unassigned ' + (isSingles ? 'Players' : 'Teams')),
-            h('p', { class: 'mut', style: 'font-size:12px' }, (isSingles ? 'Players' : 'Teams') + ' not in any pool. Drag one into a pool box to assign it; drop a ' + (isSingles ? 'player' : 'team') + ' here to unassign it.'),
+            h('p', { class: 'mut', style: 'font-size:12px' }, (isSingles ? 'Players' : 'Teams') + ' not in any pool. Drag one into a pool box (on a phone: press and hold, then drag) or use its pool picker; drop a ' + (isSingles ? 'player' : 'team') + ' here to unassign it.'),
             (() => {
               const assignedIds = new Set(eventPools.flatMap(p => p.entryIds));
               const currentEntries = getPlayerEntries();
@@ -761,20 +765,7 @@ export function eventAdmin(root) {
                 return player ? { id: e.id, name: player.name } : null;
               }).filter(Boolean) : unassignedEntries;
               return unassignedItems.length === 0 ? h('em', { class: 'mut' }, 'No unassigned ' + (isSingles ? 'players' : 'teams')) :
-              h('ul', { style: 'margin:10px 0;padding-left:20px' }, unassignedItems.map(t =>
-                h('li', {
-                  style: 'padding:5px;background:white;border-radius:4px;margin-bottom:5px;cursor:grab;border:1px solid var(--line)',
-                  draggable: 'true',
-                  ondragstart: (e) => {
-                    e.dataTransfer.setData('text/plain', t.id);
-                    e.dataTransfer.effectAllowed = 'move';
-                    e.currentTarget.style.opacity = '0.5';
-                  },
-                  ondragend: (e) => {
-                    e.currentTarget.style.opacity = '1';
-                  }
-                }, t.name)
-              ));
+              h('ul', { class: 'pool-list' }, unassignedItems.map(poolItem));
             })()
           )
         )

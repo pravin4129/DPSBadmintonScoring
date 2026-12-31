@@ -201,29 +201,47 @@ export function poolPage(root, { id }) {
 // ---------- Tie ----------
 export function tiePage(root, { id }) {
   const t = ix.ties[id]; if (!t) return put(root, h('p', null, 'Tie not found'));
-  const ev = ix.events[t.eventId], ms = S.pub.matches.filter((m) => m.tieId === id), u = session.user;
+  const ev = ix.events[t.eventId], u = session.user;
+  const order = (ev.template || E.DEFAULT_TEMPLATE).map((s) => s.id);
+  const rank = (m) => { const i = order.indexOf(m.slot); return i < 0 ? order.length : i; };
+  const ms = S.pub.matches.filter((m) => m.tieId === id).sort((a, b) => rank(a) - rank(b) || String(a.slot).localeCompare(String(b.slot)));
   const nm = (s) => (t['entry' + s + 'Id'] ? entryName(t['entry' + s + 'Id']) : t['ph' + s] || 'TBD');
-  const canCreate = (m) => u && (u.role === 'organiser' || u.role === 'referee');
+  const canCreate = u && (u.role === 'organiser' || u.role === 'referee' || u.role === 'admin');
   const ruleSets = S.pub.ruleSets || [];
   const defaultRuleSet = ev.ruleSetId || ruleSets.find(rs => rs.id === 'RS-DPS')?.id || ruleSets[0]?.id;
-  const lineupsReady = t.lineup?.A && t.lineup?.B || t.lineupSubmitted?.[t.entryAId] && t.lineupSubmitted?.[t.entryBId];
-  
-  put(root, h('h1', null, `${nm('A')} vs ${nm('B')}`), h('p', { class: 'mut' }, `${ev.name} · ${t.label} · ${[t.court, fmtTime(t.time)].filter(Boolean).join(' · ')} · Score ${t.score?.A ?? 0}-${t.score?.B ?? 0}${t.winner ? ` · Winner: ${nm(t.winner)}` : ''}`),
+  const submitted = (s) => !!(t.lineup?.[s] || t.lineupSubmitted?.[t['entry' + s + 'Id']]);
+  const lineupsReady = submitted('A') && submitted('B');
+  const created = ms.filter((m) => m.state !== 'Scheduled').length;
+  const side = (s) => h('div', { class: 'tie-side' + (t.winner === s ? ' win' : '') },
+    h('div', { class: 'tie-name' }, nm(s)),
+    h('span', { class: 'lu-pill' + (submitted(s) ? ' ok' : '') }, submitted(s) ? '✓ Line-up in' : 'Line-up pending'));
+
+  const slotCard = (m) => {
+    const type = m.slot.slice(0, 2);
+    return h('div', { class: 'card slot-card' },
+      h('div', { class: 'slot-head' },
+        h('div', { class: 'slot-title' }, h('span', { class: 'slot-chip t-' + type.toLowerCase() }, m.slot), h('b', null, E.TYPE_NAMES[type] || type)),
+        canCreate ? null : h('span', { class: 'badge' }, 'Not created')),
+      canCreate ? h('div', { class: 'slot-create' },
+        h('select', { id: 'rules-' + m.id, 'aria-label': 'Rules for ' + m.slot }, ruleSets.map((rs) => h('option', { value: rs.id, selected: rs.id === defaultRuleSet }, rs.name))),
+        h('button', { class: 'btn sm', disabled: !lineupsReady, title: lineupsReady ? '' : 'Both line-ups are needed first', onclick: async () => {
+          const ruleSetId = document.getElementById('rules-' + m.id).value;
+          if (await run(() => api('POST', `/api/ties/${id}/create-match`, { slot: m.slot, ruleSetId }), 'Match created')) { await load(); rerender(); }
+        } }, 'Create match')) : null);
+  };
+
+  put(root,
+    h('div', { class: 'card tie-head' },
+      h('div', { class: 'mut tie-meta' }, [ev.name, t.label, t.court, fmtTime(t.time)].filter(Boolean).join(' · ')),
+      h('div', { class: 'tie-board' }, side('A'),
+        h('div', { class: 'tie-score' }, h('span', null, t.score?.A ?? 0), h('small', null, '–'), h('span', null, t.score?.B ?? 0)),
+        side('B')),
+      t.winner ? h('div', { class: 'tie-winner' }, h('span', { class: 'badge winner' }, `Winner: ${nm(t.winner)}`)) : null,
+      h('div', { class: 'mut tie-progress' }, `${created} of ${ms.length} matches created`)),
     t.needsDecision && u?.role === 'organiser' ? h('div', { class: 'card' }, 'Tie level on matches, games and points. ', h('button', { class: 'btn sm', onclick: () => decide(t, 'A') }, `${nm('A')} wins`), ' ', h('button', { class: 'btn sm', onclick: () => decide(t, 'B') }, `${nm('B')} wins`)) : null,
-    h('p', null, `Line-ups submitted: ${nm('A')} ${t.lineup?.A || t.lineupSubmitted?.[t.entryAId] ? '✓' : 'not yet'} · ${nm('B')} ${t.lineup?.B || t.lineupSubmitted?.[t.entryBId] ? '✓' : 'not yet'}`),
+    canCreate && !lineupsReady ? h('div', { class: 'banner tie-note' }, 'Matches can be created once both teams submit their line-ups.') : null,
     h('p', { class: 'mut' }, 'Players are revealed for a match only when it is created.'),
-    h('div', { class: 'grid' }, ms.map((m) => (m.state === 'Scheduled'
-      ? h('div', { class: 'card' }, h('div', { class: 'row sp' }, h('b', null, `${m.slot} · ${E.TYPE_NAMES[m.slot.slice(0, 2)]}`), h('span', { class: 'badge' }, 'Not created')),
-        canCreate(m) ? [
-          h('label', null, 'Rules:', h('select', { id: 'rules-' + m.id },
-            ruleSets.map(rs => h('option', { value: rs.id, selected: rs.id === defaultRuleSet }, rs.name))
-          )),
-          h('button', { class: 'btn sm', disabled: !lineupsReady, onclick: async () => {
-            const ruleSetId = document.getElementById('rules-' + m.id).value;
-            if (await run(() => api('POST', `/api/ties/${id}/create-match`, { slot: m.slot, ruleSetId }), 'Match created')) { await load(); rerender(); }
-          } }, 'Create match')
-        ] : null)
-      : matchCard(m)))));
+    h('div', { class: 'slot-list' }, ms.map((m) => (m.state === 'Scheduled' ? slotCard(m) : matchCard(m)))));
 }
 async function decide(t, w) { const reason = prompt('Reason / how decided (e.g. deciding match played)?'); if (reason && (await run(() => api('POST', `/api/ties/${t.id}/winner`, { winner: w, reason }), 'Saved'))) { await load(); rerender(); } }
 

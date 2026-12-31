@@ -1106,7 +1106,8 @@ route('GET', '/api/ties/:id/lineup', (c) => {
   if (!isAdmin) role(c, 'captain');
   const side = tieSide(t, entryId);
   if (!side) throw forbid('Not your tie');
-  return { slots: loadLineup(t.id, entryId), submitted: !!t.lineupSubmitted[entryId], locked: lineupLocked(t, entryId), created: db.matches.filter((m) => m.tieId === t.id && m.state !== 'Scheduled').map((m) => m.slot) };
+  const fixed = db.matches.filter((m) => m.tieId === t.id && m.state !== 'Scheduled');
+  return { slots: loadLineup(t.id, entryId), submitted: !!t.lineupSubmitted[entryId], locked: lineupLocked(t, entryId), created: fixed.map((m) => m.slot), fixed: Object.fromEntries(fixed.map((m) => [m.slot, { state: m.state, playerIds: m['side' + side].playerIds }])) };
 });
 const lineupLocked = (t, eid) => !!t.time && Date.now() > Date.parse(t.time) - 15 * 60000 && !t.unlocked[eid] && !!t.lineupSubmitted[eid];
 route('PUT', '/api/ties/:id/lineup', (c) => {
@@ -1121,7 +1122,7 @@ route('PUT', '/api/ties/:id/lineup', (c) => {
   const e = by('entries', entryId), slots = c.b.slots || {};
   const v = E.validateLineup(ev.template, ev.constraints, squadOf(e), slots, true);
   if (v.errors.length) throw bad('Line-up breaks the rules', { errors: v.errors });
-  for (const m of db.matches.filter((x) => x.tieId === t.id && x.state !== 'Scheduled')) if ([...(slots[m.slot] || [])].sort().join() !== [...m['side' + side].playerIds].sort().join()) throw bad(`${m.slot} is already created and cannot change`);
+  for (const m of db.matches.filter((x) => x.tieId === t.id && x.state !== 'Scheduled')) if ([...(slots[m.slot] || [])].sort().join() !== [...m['side' + side].playerIds].sort().join()) throw bad(STARTED.includes(m.state) ? `${m.slot} has already started (${m.state}); its players cannot change` : `${m.slot} is already created and cannot change`);
   tx(['lineups', 'ties'], () => { storeLineup(t.id, e.id, 'lineup', slots); t.lineupSubmitted[e.id] = true; t.unlocked[e.id] = false; });
   return { warnings: v.warnings };
 });

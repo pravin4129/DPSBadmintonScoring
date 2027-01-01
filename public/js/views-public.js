@@ -150,13 +150,52 @@ const projectedNote = () => h('p', { class: 'mut' }, 'Projected from pool positi
 export function eventPage(root, { id }) {
   const ev = ix.events[id]; if (!ev) return put(root, h('p', null, 'Event not found'));
   const nodes = ev.type === 'team' ? S.pub.ties : S.pub.matches, mine = nodes.filter((n) => n.eventId === id);
-  const tabs = ['Pools', 'Bracket', 'Fixtures', 'Leaders'];
+  const tabs = ['Pools', 'Leaderboard', 'Bracket', 'Fixtures', 'Leaders'];
   const body = h('div');
   const card = (n) => (ev.type === 'team' ? tieCard(n) : matchCard(n));
   const show = {
     Pools: () => {
       const pools = S.pub.pools.filter((p) => p.eventId === id);
       body.append(...(pools.length ? pools.flatMap((p) => [h('h3', null, link('#/pool/' + p.id, p.name), h('span', { class: 'mut' }, `  top ${p.qualifiers} qualify`)), standingsTable(ev, p)]) : [h('p', { class: 'mut' }, 'Pools not created yet.')]));
+    },
+    Leaderboard: () => {
+      const pools = S.pub.pools.filter((p) => p.eventId === id);
+      if (!pools.length) {
+        body.append(h('p', { class: 'mut' }, 'Pools not created yet.'));
+        return;
+      }
+      const team = ev.type === 'team';
+      body.append(h('p', { class: 'mut' }, 'Comprehensive standings across all pools. Top teams qualify for knockout stage.'));
+      pools.forEach((pool) => {
+        const rows = standingsFor(ev, pool);
+        const qualifiers = pool.qualifiers ?? 2;
+        const hasCompletedMatches = rows.some((r) => r.p > 0);
+        const totalEntries = pool.entryIds.length;
+        const playedMatches = rows.reduce((sum, r) => sum + r.p, 0);
+        const progress = totalEntries > 0 ? Math.round((playedMatches / (totalEntries * (totalEntries - 1) / 2)) * 100) : 0;
+        body.append(
+          h('div', { class: 'leaderboard-pool' },
+            h('div', { class: 'leaderboard-header' },
+              h('h3', null, pool.name),
+              hasCompletedMatches ? h('span', { class: 'badge ok' }, `${progress}% Complete`) : h('span', { class: 'badge' }, 'No matches yet')
+            ),
+            tableEl(`${ev.name}-${pool.name}-lb`,
+              ['#', team ? 'Team' : 'Name', 'P', 'W', 'L', ...(team ? ['Matches +/-'] : []), 'Games +/-', 'Points +/-', hasCompletedMatches ? 'Status' : ''],
+              rows.map((r) => [
+                r.rank === 1 ? '🥇' : r.rank === 2 ? '🥈' : r.rank === 3 ? '🥉' : r.rank,
+                h('a', { href: '#/entry/' + r.id }, entryName(r.id)),
+                r.p,
+                r.w,
+                r.l,
+                ...(team ? [`${r.mw}-${r.ml}`] : []),
+                `${r.gw}-${r.gl}`,
+                `${r.pf}-${r.pa}`,
+                hasCompletedMatches ? (r.rank <= qualifiers ? h('span', { class: 'badge winner' }, '✓ Qualified') : h('span', { class: 'badge' }, 'Eliminated')) : ''
+              ])
+            )
+          )
+        );
+      });
     },
     Bracket: () => {
       const ko = mine.filter((n) => n.stage !== 'POOL');

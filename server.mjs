@@ -180,8 +180,10 @@ async function pollOCI() {
 }
 
 const secretFile = path.join(DATA, '.secret');
-if (!fs.existsSync(secretFile)) fs.writeFileSync(secretFile, crypto.randomBytes(32).toString('hex'));
-const SECRET = Buffer.from(fs.readFileSync(secretFile, 'utf8').trim(), 'hex');
+const SECRET = process.env.SECRET ? Buffer.from(process.env.SECRET, 'hex') : (() => {
+  if (!fs.existsSync(secretFile)) fs.writeFileSync(secretFile, crypto.randomBytes(32).toString('hex'));
+  return Buffer.from(fs.readFileSync(secretFile, 'utf8').trim(), 'hex');
+})();
 
 const REFS = {
   players: [['tournamentId', 'tournaments']],

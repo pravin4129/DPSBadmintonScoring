@@ -256,12 +256,12 @@ export function ociStorage(root) {
   put(root, h('h1', null, 'OCI Storage'), ociBrowser);
 }
 
+// Persistent search state for players view
+let playersSearchState = { query: '' };
+
 export function players(root) {
   const f = {}, A = S.admin;
   if (!A) return put(root, h('p', null, 'Loading admin data...'));
-  
-  // Search state
-  const searchState = { query: '' };
   
   // Check if player is in any declared lineups
   const isInDeclaredLineup = (playerId) => {
@@ -282,8 +282,8 @@ export function players(root) {
   
   // Filter players based on search query
   const filteredPlayers = A.players.filter((p) => {
-    if (!searchState.query) return true;
-    const q = searchState.query.toLowerCase();
+    if (!playersSearchState.query) return true;
+    const q = playersSearchState.query.toLowerCase();
     const searchFields = [p.id, p.name, p.flat, p.phone, p.email, p.club, p.category, p.gender].filter(Boolean).join(' ').toLowerCase();
     return searchFields.includes(q);
   });
@@ -300,13 +300,13 @@ export function players(root) {
       }
       const r = await run(() => api('POST', '/api/players/import', { commit: true, rows: [{ player_id: f.id.value, name: f.name.value, gender: f.gender.value, category: f.category.value, date_of_birth: f.dob.value, flat: f.flat.value, phone: f.phone.value, email: f.email.value, club: f.club.value, status: f.status.value, unavailability_reason: f.unavailabilityReason.value }] }).then((x) => { if (x.errors) throw new Error(x.rows[0].errors.join('; ')); })); if (r) { toast('Saved'); await load(); rerender(); } } }, 'Save player'))),
   h('div', { class: 'card' }, h('h2', null, 'Upload players (CSV)'), uploader('players', '/api/players/import')),
-  h('h2', null, `Players (${filteredPlayers.length}${searchState.query ? ` of ${A.players.length}` : ''})`), 
-  h('div', { style: 'margin-bottom:12px' }, h('input', { 
-    type: 'search', 
-    placeholder: 'Search by ID, name, flat, phone, email, club...', 
-    value: searchState.query,
+  h('h2', null, `Players (${filteredPlayers.length}${playersSearchState.query ? ` of ${A.players.length}` : ''})`),
+  h('div', { style: 'margin-bottom:12px' }, h('input', {
+    type: 'search',
+    placeholder: 'Search by ID, name, flat, phone, email, club...',
+    value: playersSearchState.query,
     style: 'width:100%;padding:8px 12px;border:1px solid var(--line);border-radius:6px;font-size:14px',
-    oninput: (e) => { searchState.query = e.target.value.trim(); rerender(); }
+    oninput: (e) => { playersSearchState.query = e.target.value.trim(); rerender(); }
   })),
   h('div', { class: 'scroll' }, h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['ID', 'Name', 'Gender', 'Category', 'Date of birth', 'Flat', 'Phone', 'Club', 'Status', ''].map((x) => h('th', null, x)))),
     h('tbody', null, filteredPlayers.map((p) => {

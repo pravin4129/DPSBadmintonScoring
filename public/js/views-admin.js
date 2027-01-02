@@ -359,7 +359,7 @@ export function players(root) {
               } catch (e) {
                 toast(e.message, true);
               }
-            } }, '✓'),
+            } }, '💾'),
             h('button', { class: 'btn sm alt', title: 'Cancel', onclick: () => { inlineEditState.editingId = null; inlineEditState.editData = {}; rerender(); } }, '✕')
           ))
         );

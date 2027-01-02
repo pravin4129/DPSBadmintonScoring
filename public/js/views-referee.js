@@ -89,7 +89,12 @@ export function myMatches(root) {
 
   // Group by event (no event chosen) or by pool/stage (event chosen, no stage); flat list otherwise
   const groupKey = !ev ? (m) => ix.events[m.eventId]?.name || 'Unknown' : !B.stage ? groupName : null;
-  const groups = groupKey ? [...list.reduce((acc, m) => acc.set(groupKey(m), [...(acc.get(groupKey(m)) || []), m]), new Map())] : [];
+  let groups = groupKey ? [...list.reduce((acc, m) => acc.set(groupKey(m), [...(acc.get(groupKey(m)) || []), m]), new Map())] : [];
+  // Sort groups by event order (team first, then singles by creation date)
+  if (!ev) {
+    const eventOrder = Object.fromEntries(P.events.map((e, i) => [e.name, i]));
+    groups.sort(([a], [b]) => (eventOrder[a] ?? 999) - (eventOrder[b] ?? 999));
+  }
   const sub = (ms) => (!ev ? [...ms.reduce((acc, m) => acc.set(groupName(m), [...(acc.get(groupName(m)) || []), m]), new Map())] : [[null, ms]]);
   const results = h('div', { class: 'rm-results' },
     groupKey ? groups.map(([name, ms]) => {

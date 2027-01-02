@@ -166,6 +166,8 @@ async function initFromOCI() {
     console.error('OCI initialization failed, using local data:', error.message);
   }
   for (const k of Object.keys(FILES)) if (!Array.isArray(db[k])) db[k] = [];
+  // Backfill createdAt for events that don't have it (using their id as a proxy for creation time)
+  for (const e of db.events) if (!e.createdAt) e.createdAt = e.id;
 }
 
 // Keep this server in step with changes other servers write to OCI.
@@ -295,9 +297,9 @@ function seed() {
   const adm = db.users.find((u) => u.username === 'admin'); if (adm) adm.role = 'admin';
   addUser('organiser', 'organiser', 'Organiser');
   addUser('referee', 'referee', 'Referee');
+  addUser('referee1', 'referee', 'Referee 1');
+  addUser('referee2', 'referee', 'Referee 2');
   addUser('player', 'player', 'Player');
-  // Remove old referee1 and referee2 if they exist
-  db.users = db.users.filter((u) => u.username !== 'referee1' && u.username !== 'referee2');
   const seen = new Set();
   for (const e of db.entries) if (e.teamId && !seen.has(e.teamId)) { seen.add(e.teamId); addUser(e.teamId, 'captain', e.name + ' Captain', e.id); }
   for (const u of db.users) if (ROLE_PASSWORDS[u.role]) Object.assign(u, hashPw(ROLE_PASSWORDS[u.role]));
@@ -691,9 +693,24 @@ function publicView(u) {
   matches.forEach((m) => [...m.sideA.playerIds, ...m.sideB.playerIds].forEach((p) => vis.add(p)));
   const evT = Object.fromEntries(db.events.map((e) => [e.id, e.type]));
   const entries = db.entries.map((e) => { const team = evT[e.eventId] === 'team'; if (!team) e.playerIds.forEach((p) => vis.add(p)); return { id: e.id, eventId: e.eventId, name: e.name, seed: e.seed, poolId: e.poolId, playerIds: team ? undefined : e.playerIds }; });
+  const sortedEvents = db.events.slice().sort((a, b) => {
+    const typeOrder = { team: 0, singles: 1 };
+    const aType = typeOrder[a.type] ?? 2;
+    const bType = typeOrder[b.type] ?? 2;
+    if (aType !== bType) return aType - bType;
+    const aTime = a.createdAt || a.id;
+    const bTime = b.createdAt || b.id;
+    // If both are IDs (no createdAt), extract numeric part and compare numerically
+    if (!a.createdAt && !b.createdAt && aTime.startsWith('E-') && bTime.startsWith('E-')) {
+      const aNum = parseInt(aTime.split('-')[1], 10);
+      const bNum = parseInt(bTime.split('-')[1], 10);
+      return bNum - aNum;
+    }
+    return bTime.localeCompare(aTime);
+  });
   return {
     v: Date.now(), tournament: T(), ruleSets: db.ruleSets,
-    events: db.events.map(({ id, name, type, gender, minAge, maxAge, status, ruleSetId, stageRules, squad, template, constraints, stopAtWin, bracketPublished, qualifiersPerPool, ageCutoff, bracketConfig }) => ({ id, name, type, gender, minAge, maxAge, status, ruleSetId, stageRules, squad, template, constraints, stopAtWin, bracketPublished, qualifiersPerPool, ageCutoff, bracketConfig })),
+    events: sortedEvents.map(({ id, name, type, gender, minAge, maxAge, status, ruleSetId, stageRules, squad, template, constraints, stopAtWin, bracketPublished, qualifiersPerPool, ageCutoff, bracketConfig, createdAt }) => ({ id, name, type, gender, minAge, maxAge, status, ruleSetId, stageRules, squad, template, constraints, stopAtWin, bracketPublished, qualifiersPerPool, ageCutoff, bracketConfig, createdAt })),
     entries, pools: db.pools, matches,
     ties: db.ties.filter(show).map((t) => ({ ...t, lineupSubmitted: undefined, unlocked: undefined, lineup: { A: !!t.lineupSubmitted?.[t.entryAId], B: !!t.lineupSubmitted?.[t.entryBId] } })),
     teams: db.teams.map(({ id, name, playerIds, captainId, men, women }) => ({ id, name, playerIds, captainId, men, women })),
@@ -746,12 +763,12 @@ function eventFields(b) {
   }
   return f;
 }
-route('POST', '/api/events', async (c) => { 
-  role(c, 'organiser', 'admin'); 
-  const f = eventFields(c.b); 
-  const ev = await tx(['events'], () => { const e = { id: nextId('E'), tournamentId: T().id, status: 'Draft', bracketPublished: false, ...f }; db.events.push(e); return e; }); 
+route('POST', '/api/events', async (c) => {
+  role(c, 'organiser', 'admin');
+  const f = eventFields(c.b);
+  const ev = await tx(['events'], () => { const e = { id: nextId('E'), tournamentId: T().id, status: 'Draft', bracketPublished: false, createdAt: now(), ...f }; db.events.push(e); return e; });
   await syncToOCI('events');
-  return ev; 
+  return ev;
 });
 route('PATCH', '/api/events/:id', (c) => {
   role(c, 'organiser', 'admin'); const ev = must('events', c.p.id, 'Event');
@@ -967,7 +984,7 @@ route('POST', '/api/matches/:id/start', (c) => {
 
   if ((m.scorerId === c.u.id || isOrg(c)) && ['In progress', 'Suspended'].includes(m.state)) { if (m.state === 'Suspended') tx(['matches'], () => { m.state = 'In progress'; }); return m; }
   if (m.state === 'Scheduled') throw bad('Match is not created yet');
-  if (m.state !== 'Ready') throw bad(`Match cannot be started (${m.state})`);
+  if (m.state !== 'Ready') throw new HttpError(409, `Match cannot be started (${m.state})`);
   if (!T().allowMultiScoring && db.matches.some((x) => x.scorerId === c.u.id && ['In progress', 'Suspended', 'Completed'].includes(x.state))) throw new HttpError(409, 'Finish or hand over your current match first');
   const side = (x) => (x === 'B' ? 'B' : 'A');
   if (b.ruleSetId) m.ruleSetId = b.ruleSetId;
@@ -1004,7 +1021,7 @@ route('POST', '/api/matches/:id/quick-result', (c) => {
 route('PUT', '/api/matches/:id/rallies', (c) => {
   role(c, 'referee', 'organiser', 'admin'); const m = getMatch(c.p.id), org = isOrg(c);
   if (!m.setup) throw bad('Match not started');
-  if (m.state === 'Confirmed' || (!isScorer(c, m) && org)) { if (!org) throw forbid('Match already confirmed'); if (!c.b.reason) throw bad('A reason is required for corrections'); }
+  if (!isScorer(c, m)) { if (m.state === 'Confirmed') throw forbid('Match already confirmed'); if (org) { if (!c.b.reason) throw bad('A reason is required for corrections'); } else throw new HttpError(409, 'Only the scorer can add rallies'); }
   const rallies = (c.b.rallies || []).filter((r) => r && (r.s === 'A' || r.s === 'B')).map((r) => ({ s: r.s, t: +r.t || Date.now() }));
   const r = E.replay(m.rules, m.setup, rallies), kept = rallies.slice(0, r.used);
   const wasConfirmed = m.state === 'Confirmed';
@@ -1099,15 +1116,16 @@ route('PUT', '/api/entries/:id/plan', (c) => {
 });
 route('GET', '/api/ties/:id/lineup', (c) => {
   const t = must('ties', c.p.id, 'Tie');
-  if (!c.u) throw forbid('Authentication required');
+  if (!c.u) throw new HttpError(401, 'Authentication required');
   const isAdmin = c.u.role === 'organiser' || c.u.role === 'admin';
   const entryId = isAdmin ? (c.q.get('entryId') || c.b.entryId) : c.u.entryId;
-  if (!entryId) throw bad('entryId is required for admin users');
+  if (!entryId) throw forbid('entryId is required for admin users');
   if (!isAdmin) role(c, 'captain');
   const side = tieSide(t, entryId);
   if (!side) throw forbid('Not your tie');
   const fixed = db.matches.filter((m) => m.tieId === t.id && m.state !== 'Scheduled');
-  return { slots: loadLineup(t.id, entryId), submitted: !!t.lineupSubmitted[entryId], locked: lineupLocked(t, entryId), created: fixed.map((m) => m.slot), fixed: Object.fromEntries(fixed.map((m) => [m.slot, { state: m.state, playerIds: m['side' + side].playerIds }])) };
+  const started = fixed.filter((m) => STARTED.includes(m.state));
+  return { slots: loadLineup(t.id, entryId), submitted: !!t.lineupSubmitted[entryId], locked: lineupLocked(t, entryId), created: fixed.map((m) => m.slot), started: started.map((m) => m.slot), anyStarted: fixed.length > 0, fixed: Object.fromEntries(fixed.map((m) => [m.slot, { state: m.state, playerIds: m['side' + side].playerIds }])) };
 });
 const lineupLocked = (t, eid) => !!t.time && Date.now() > Date.parse(t.time) - 15 * 60000 && !t.unlocked[eid] && !!t.lineupSubmitted[eid];
 route('PUT', '/api/ties/:id/lineup', (c) => {
@@ -1122,7 +1140,10 @@ route('PUT', '/api/ties/:id/lineup', (c) => {
   const e = by('entries', entryId), slots = c.b.slots || {};
   const v = E.validateLineup(ev.template, ev.constraints, squadOf(e), slots, true);
   if (v.errors.length) throw bad('Line-up breaks the rules', { errors: v.errors });
-  for (const m of db.matches.filter((x) => x.tieId === t.id && x.state !== 'Scheduled')) if ([...(slots[m.slot] || [])].sort().join() !== [...m['side' + side].playerIds].sort().join()) throw bad(STARTED.includes(m.state) ? `${m.slot} has already started (${m.state}); its players cannot change` : `${m.slot} is already created and cannot change`);
+  const tieMatches = db.matches.filter((x) => x.tieId === t.id);
+  const createdMatches = tieMatches.filter((m) => m.state !== 'Scheduled');
+  if (createdMatches.length > 0) throw bad(`Line-up cannot be changed: ${createdMatches.map((m) => m.slot).join(', ')} ${createdMatches.length > 1 ? 'matches have' : 'match has'} already been created`);
+  for (const m of createdMatches) if ([...(slots[m.slot] || [])].sort().join() !== [...m['side' + side].playerIds].sort().join()) throw bad(`${m.slot} is already created and cannot change`);
   tx(['lineups', 'ties'], () => { storeLineup(t.id, e.id, 'lineup', slots); t.lineupSubmitted[e.id] = true; t.unlocked[e.id] = false; });
   return { warnings: v.warnings };
 });

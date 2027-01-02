@@ -154,7 +154,8 @@ export async function lineup(root, { id }, keep = {}) {
   const ev = ix.events[t.eventId], s = t.entryAId === sq.entry.id ? 'A' : 'B', opp = t['entry' + (s === 'A' ? 'B' : 'A') + 'Id'];
   const tpl = ev.template || E.DEFAULT_TEMPLATE, submitted = !!(d.slots || d.submitted), fixed = d.fixed || {};
   const status = d.locked ? ['🔒 Locked', 'warn'] : submitted ? ['✓ Submitted', 'ok'] : ['Not submitted yet', ''];
-  const started = d.created.filter((x) => STARTED.includes(fixed[x]?.state));
+  const started = d.started || d.created.filter((x) => STARTED.includes(fixed[x]?.state));
+  const anyStarted = d.anyStarted || started.length > 0;
   const allFixed = d.created.length === tpl.length;
   // Created/started matches always show the players actually playing; picks kept from a refresh win elsewhere
   const initial = { ...(d.slots || sq.plan || {}), ...keep, ...Object.fromEntries(Object.entries(fixed).map(([k, f]) => [k, [...f.playerIds]])) };
@@ -165,9 +166,10 @@ export async function lineup(root, { id }, keep = {}) {
     else lineup(root.replaceChildren() || root, { id }, ed.get());
   } }, submitted ? 'Update line-up' : 'Submit line-up');
   const hint = h('div', { class: 'lu-hint' });
-  const ed = slotEditor(ev, sq.squad, initial, { disabled: d.locked ? tpl.map((x) => x.id) : d.created, lockLabels: d.locked ? {} : lockLabels, onChange: (v) => {
-    btn.disabled = d.locked || allFixed || v.errors.length > 0;
-    hint.textContent = d.locked ? 'Locked: ask the organiser to approve a change.' : allFixed ? 'All matches are created; nothing left to change.' : v.errors.length ? 'Complete the line-up and fix any issues to submit.' : 'Ready to submit.';
+  console.log('Lineup data:', { locked: d.locked, anyStarted, started, created: d.created });
+  const ed = slotEditor(ev, sq.squad, initial, { disabled: d.locked || anyStarted ? tpl.map((x) => x.id) : d.created, lockLabels: lockLabels, onChange: (v) => {
+    btn.disabled = d.locked || anyStarted || allFixed || v.errors.length > 0;
+    hint.textContent = d.locked ? 'Locked: ask the organiser to approve a change.' : anyStarted ? `Line-up cannot be changed: ${d.created.join(', ')} ${d.created.length > 1 ? 'matches have' : 'match has'} already been created. All slots are locked.` : allFixed ? 'All matches are created; nothing left to change.' : v.errors.length ? 'Complete the line-up and fix any issues to submit.' : 'Ready to submit.';
   } });
   // If a referee creates or starts a match while this page is open, lock that slot straight away
   const watch = setInterval(() => {
@@ -183,8 +185,7 @@ export async function lineup(root, { id }, keep = {}) {
       h('h1', null, sq.entry.name, h('span', { class: 'mut' }, ' vs '), opp ? entryName(opp) : 'TBD'),
       h('div', { class: 'cap-meta' }, h('span', { class: 'lu-pill ' + status[1] }, status[0]), h('span', { class: 'mut' }, [t.court, fmtTime(t.time) || 'Time not set'].filter(Boolean).join(' · ') + ' · due 15 min before'))),
     d.locked ? h('div', { class: 'banner' }, 'This line-up is locked (15 minutes before the tie). Ask the organiser to approve a change.') : null,
-    started.length && !d.locked ? h('div', { class: 'lu-msg warn' }, `🔒 ${started.join(', ')} ${started.length > 1 ? 'have' : 'has'} started. Players for ${started.length > 1 ? 'these matches' : 'this match'} cannot be changed.`) : null,
-    d.created.length > started.length && !d.locked ? h('div', { class: 'lu-msg info' }, `Created and fixed (not started yet): ${d.created.filter((x) => !started.includes(x)).join(', ')}`) : null,
+    anyStarted && !d.locked ? h('div', { class: 'lu-msg warn' }, `🔒 Line-up cannot be changed: ${d.created.join(', ')} ${d.created.length > 1 ? 'matches have' : 'match has'} already been created.`) : null,
     !d.slots && sq.plan ? h('div', { class: 'lu-msg info' }, 'Pre-filled from your default plan. Adjust and submit.') : null,
     ed.el,
     h('div', { class: 'lu-actions' }, h('a', { class: 'btn alt', href: '#/captain' }, 'Back'), h('div', { class: 'lu-actions-main' }, btn, hint)));

@@ -54,7 +54,10 @@ export function sideStats(matches, mine) { // mine(m) => 'A'|'B'|null
   const list = matches.filter((m) => mine(m) && unit(m)).sort((a, b) => (a.time || '').localeCompare(b.time || '') || a.id.localeCompare(b.id));
   for (const m of list) {
     const s = mine(m), u = unit(m), t = s === 'A' ? 0 : 1;
-    for (const g of u.games) { o.pf += g[t]; o.pa += g[1 - t]; o.gamesPlayed++; if (g[t] > g[1 - t]) o.gw++; else if (g[t] < g[1 - t]) o.gl++; }
+    // Only count games from completed matches, not live/in-progress matches
+    if (!u.live) {
+      for (const g of u.games) { o.pf += g[t]; o.pa += g[1 - t]; o.gamesPlayed++; if (g[t] > g[1 - t]) o.gw++; else if (g[t] < g[1 - t]) o.gl++; }
+    }
     if (u.winner) { o.played++; if (u.winner === s) { o.won++; o.streak++; o.best = Math.max(o.best, o.streak); } else { o.lost++; o.streak = 0; } }
     o.history.push({ m, s, u });
   }

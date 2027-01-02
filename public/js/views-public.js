@@ -35,6 +35,7 @@ export function tieCard(t) {
 
 // ---------- Live board ----------
 const F = { event: '', pool: '', court: '', entry: '', player: '', mine: false, open: false, tab: 'next' };
+const eventAccordionState = new Map();
 
 // Scoreboard-style card for a match in play: names, finished games, current points
 export function liveCard(m) {
@@ -75,6 +76,106 @@ export function liveBoard(root) {
   const tabs = [['next', 'Up next', next, matchCard], ['ties', 'Team ties', ties, tieCard], ['done', 'Results', done, matchCard]].filter((t) => t[2].length);
   const tab = tabs.find((t) => t[0] === F.tab) || tabs[0];
 
+  // Group live matches by event, then by tie
+  // For team events, include all matches (completed, live, pending) for each tie
+  const groupedLive = live.reduce((acc, m) => {
+    const eventId = m.eventId || 'no-event';
+    const tieId = m.tieId || 'no-tie';
+    const ev = ix.events[eventId];
+    
+    if (!acc[eventId]) {
+      acc[eventId] = {
+        event: ev || { id: eventId, name: 'Unknown Event' },
+        ties: {}
+      };
+    }
+    
+    if (!acc[eventId].ties[tieId]) {
+      const tie = ix.ties[tieId];
+      // For team events, include all matches for the tie
+      const isTeamEvent = ev && ev.type === 'team';
+      const matchesToShow = isTeamEvent && tieId !== 'no-tie'
+        ? P.matches.filter(match => match.tieId === tieId)
+        : [m];
+      
+      acc[eventId].ties[tieId] = {
+        tie: tie,
+        matches: matchesToShow,
+        teamA: tie ? entryName(tie.entryAId) || tie.phA : (m.sideA.entryId ? entryName(m.sideA.entryId) : 'Team A'),
+        teamB: tie ? entryName(tie.entryBId) || tie.phB : (m.sideB.entryId ? entryName(m.sideB.entryId) : 'Team B'),
+        winsA: 0,
+        winsB: 0
+      };
+      
+      // Calculate wins/losses for this tie
+      const allTieMatches = P.matches.filter(match => match.tieId === tieId && match.state === 'Confirmed');
+      allTieMatches.forEach(match => {
+        if (match.winner === 'A') acc[eventId].ties[tieId].winsA++;
+        if (match.winner === 'B') acc[eventId].ties[tieId].winsB++;
+      });
+    }
+    
+    return acc;
+  }, {});
+
+  // Component for tie group with win/loss display
+  const tieGroupCard = (eventId, tieId, group) => {
+    const { tie, matches, teamA, teamB, winsA, winsB } = group;
+    const totalMatches = winsA + winsB;
+    
+    // Separate matches by state
+    const liveMatches = matches.filter(isLive);
+    const completedMatches = matches.filter(m => m.state === 'Confirmed');
+    const pendingMatches = matches.filter(m => ['Ready', 'Scheduled'].includes(m.state));
+    
+    return h('div', { class: 'lb-tie-group' },
+      h('div', { class: 'lb-tie-header' },
+        h('div', { class: 'lb-tie-teams' },
+          h('span', { class: 'lb-tie-team' }, teamA),
+          h('span', { class: 'lb-tie-vs' }, 'vs'),
+          h('span', { class: 'lb-tie-team' }, teamB)
+        ),
+        h('div', { class: 'lb-tie-score' },
+          h('span', { class: 'lb-tie-wins wins-a' }, winsA),
+          h('span', { class: 'lb-tie-sep' }, '-'),
+          h('span', { class: 'lb-tie-wins wins-b' }, winsB),
+          totalMatches > 0 ? h('span', { class: 'lb-tie-total mut' }, `(${totalMatches} matches)`) : null
+        )
+      ),
+      liveMatches.length ? h('div', null,
+        h('h4', { class: 'lb-match-section-title' }, 'Live Matches'),
+        h('div', { class: 'lb-tie-matches' }, liveMatches.map(liveCard))
+      ) : null,
+      completedMatches.length ? h('div', null,
+        h('h4', { class: 'lb-match-section-title' }, 'Completed Matches'),
+        h('div', { class: 'lb-tie-matches' }, completedMatches.map(matchCard))
+      ) : null,
+      pendingMatches.length ? h('div', null,
+        h('h4', { class: 'lb-match-section-title' }, 'Pending Matches'),
+        h('div', { class: 'lb-tie-matches' }, pendingMatches.map(matchCard))
+      ) : null
+    );
+  };
+
+  // Component for event group
+  const eventGroupCard = (eventId, group) => {
+    const { event, ties } = group;
+    const tieEntries = Object.entries(ties);
+    const evKey = eventId;
+    const evExpanded = eventAccordionState.get(evKey) !== false;
+    
+    return h('div', { class: 'lb-event-group' },
+      h('div', { class: 'lb-event-header', style: 'cursor: pointer; user-select: none;', onclick: () => { eventAccordionState.set(evKey, !evExpanded); rerender(); } },
+        h('div', { style: 'display: flex; align-items: center; gap: 8px;' },
+          h('span', { class: 'lb-accordion-icon', style: 'font-size: 12px; transition: transform 0.2s; transform: ' + (evExpanded ? 'rotate(90deg)' : 'rotate(-90deg)') }, '▾'),
+          h('h3', { class: 'lb-event-name', style: 'margin: 0;' }, event.name)
+        ),
+        h('span', { class: 'badge' }, `${tieEntries.length} tie${tieEntries.length !== 1 ? 's' : ''}`)
+      ),
+      evExpanded ? h('div', { class: 'lb-event-ties' }, tieEntries.map(([tieId, group]) => tieGroupCard(eventId, tieId, group))) : null
+    );
+  };
+
   put(root,
     h('div', { class: 'lb-head' }, h('h1', null, 'Live board'), live.length ? h('span', { class: 'badge live' }, `${live.length} live`) : null),
     h('div', { class: 'lb-bar' },
@@ -92,7 +193,7 @@ export function liveBoard(root) {
     active.length ? h('div', { class: 'lb-chips' }, active.map((k) => h('button', { type: 'button', class: 'lb-chip', title: 'Remove filter', onclick: () => clear(k) }, names[k](F[k]) || F[k], ' ✕')),
       active.length > 1 ? h('button', { type: 'button', class: 'lb-chip clear', onclick: () => { active.forEach((k) => (F[k] = '')); rerender(); } }, 'Clear all') : null) : null,
     h('h2', { class: 'lb-sec' }, h('span', { class: 'lb-pulse' }), `Live now`, h('span', { class: 'rm-count' }, live.length)),
-    live.length ? h('div', { class: 'lb-live' }, live.map(liveCard)) : h('div', { class: 'card lb-empty mut' }, F.mine || active.length ? 'No live matches for these filters.' : 'No matches running right now.'),
+    live.length ? h('div', { class: 'lb-live-grouped' }, Object.entries(groupedLive).map(([eventId, group]) => eventGroupCard(eventId, group))) : h('div', { class: 'card lb-empty mut' }, F.mine || active.length ? 'No live matches for these filters.' : 'No matches running right now.'),
     tabs.length ? [
       h('div', { class: 'tabs lb-tabs' }, tabs.map(([k, label, list]) => h('button', { type: 'button', class: k === tab[0] ? 'on' : '', onclick: () => { F.tab = k; rerender(); } }, label, ' ', h('span', { class: 'rm-count' }, list.length)))),
       h('div', { class: 'grid' }, tab[2].map(tab[3]))] : null);
@@ -195,6 +296,79 @@ export function eventPage(root, { id }) {
             )
           )
         );
+        
+        // Add cross-table for team events
+        if (team && totalEntries > 1) {
+          const poolTies = S.pub.ties.filter((t) => t.poolId === pool.id && t.entryAId && t.entryBId);
+          const entries = pool.entryIds.map((eid) => ({ id: eid, name: entryName(eid) }));
+          
+          // Build cross-table matrix
+          const crossTable = entries.map((rowEntry) => {
+            const rowCells = [h('b', null, rowEntry.name)];
+            entries.forEach((colEntry) => {
+              if (rowEntry.id === colEntry.id) {
+                rowCells.push(h('td', { style: 'background: var(--line); font-weight: bold;' }, '—'));
+              } else {
+                const tie = poolTies.find((t) => 
+                  (t.entryAId === rowEntry.id && t.entryBId === colEntry.id) ||
+                  (t.entryAId === colEntry.id && t.entryBId === rowEntry.id)
+                );
+                
+                // Calculate tie score from individual matches
+                if (tie) {
+                  const tieMatches = S.pub.matches.filter((m) => m.tieId === tie.id && m.state === 'Confirmed');
+                  const isRowA = tie.entryAId === rowEntry.id;
+                  const rowSide = isRowA ? 'A' : 'B';
+                  
+                  // Count match wins for each team
+                  let rowWins = 0;
+                  let colWins = 0;
+                  tieMatches.forEach((m) => {
+                    const matchSide = m.sideA.entryId === rowEntry.id ? 'A' : m.sideB.entryId === rowEntry.id ? 'B' : null;
+                    if (matchSide === rowSide && m.winner === matchSide) rowWins++;
+                    else if (m.winner) colWins++;
+                  });
+                  
+                  const score = rowWins;
+                  const oppScore = colWins;
+                  const totalMatches = rowWins + colWins;
+                  
+                  if (totalMatches > 0) {
+                    const result = rowWins > colWins ? 'W' : (colWins > rowWins ? 'L' : 'D');
+                    const color = result === 'W' ? 'var(--g)' : (result === 'L' ? '#dc2626' : '#6b7280');
+                    rowCells.push(h('td', { style: `color: ${color}; font-weight: 700;` }, `${result} ${score}–${oppScore}`));
+                  } else {
+                    rowCells.push(h('td', { class: 'mut' }, '—'));
+                  }
+                } else {
+                  rowCells.push(h('td', { class: 'mut' }, '—'));
+                }
+              }
+            });
+            return h('tr', null, rowCells);
+          });
+          
+          // Build header row
+          const headerCells = [h('th', null, 'Team')];
+          entries.forEach((entry) => {
+            headerCells.push(h('th', null, entry.name));
+          });
+          
+          body.append(
+            h('div', { class: 'leaderboard-pool', style: 'margin-top: 24px;' },
+              h('div', { class: 'leaderboard-header' },
+                h('h3', null, `${pool.name} - Head-to-Head`),
+                h('span', { class: 'badge' }, 'Cross Table')
+              ),
+              h('div', { class: 'scroll' },
+                h('table', { class: 'tbl cross-table' },
+                  h('thead', null, h('tr', null, headerCells)),
+                  h('tbody', null, crossTable)
+                )
+              )
+            )
+          );
+        }
       });
     },
     Bracket: () => {
@@ -223,8 +397,37 @@ export function eventPage(root, { id }) {
       else { const pj = projectBracket(pools); if (pj) body.append(h('h3', null, 'Knockout (TBD)'), projectedNote(), h('div', { class: 'grid' }, pj.map((n) => h('div', { class: 'card' }, h('div', { class: 'mut' }, n.label, ' · TBD'), h('div', null, h('b', null, n.A), ' vs ', h('b', null, n.B)))))); }
     },
     Leaders: () => {
-      const rows = S.pub.entries.filter((e) => e.eventId === id).map((e) => ({ e, st: sideStats(S.pub.matches.filter((m) => m.eventId === id), (m) => (m.sideA.entryId === e.id ? 'A' : m.sideB.entryId === e.id ? 'B' : null)) })).sort((a, b) => b.st.won - a.st.won || b.st.gw - a.st.gw);
-      body.append(tableEl(ev.name + '-leaders', ['#', 'Entry', 'Matches won', 'Played', 'Games won', 'Points for'], rows.map((r, i) => [i + 1, link('#/entry/' + r.e.id, r.e.name), r.st.won, r.st.played, r.st.gw, r.st.pf])));
+      if (ev.type === 'team') {
+        // For team events, show tie-level stats + individual game stats
+        const rows = S.pub.entries.filter((e) => e.eventId === id).map((e) => {
+          // Tie-level statistics - only count completed ties
+          const teamTies = S.pub.ties.filter((t) => t.eventId === id && (t.entryAId === e.id || t.entryBId === e.id));
+          const tiesPlayed = teamTies.filter((t) => t.state === 'Completed').length;
+          const teamSide = (t) => (t.entryAId === e.id ? 'A' : 'B');
+          const tiesWon = teamTies.filter((t) => t.state === 'Completed' && t.winner === teamSide(t)).length;
+          const tiesLost = teamTies.filter((t) => t.state === 'Completed' && t.winner && t.winner !== teamSide(t)).length;
+          
+          // Individual match statistics
+          const st = sideStats(S.pub.matches.filter((m) => m.eventId === id), (m) => (m.sideA.entryId === e.id ? 'A' : m.sideB.entryId === e.id ? 'B' : null));
+          
+          return { e, st, tiesPlayed, tiesWon, tiesLost };
+        }).sort((a, b) => b.tiesWon - a.tiesWon || b.st.gw - a.st.gw || b.st.won - a.st.won);
+        
+        body.append(tableEl(ev.name + '-leaders', ['#', 'Entry', 'Ties Won', 'Ties Lost', 'Ties Played', 'Games Won', 'Matches Won', 'Points For'], rows.map((r, i) => [
+          i + 1,
+          link('#/entry/' + r.e.id, r.e.name),
+          r.tiesWon,
+          r.tiesLost,
+          r.tiesPlayed,
+          r.st.gw,
+          r.st.won,
+          r.st.pf
+        ])));
+      } else {
+        // For individual events, show individual match statistics
+        const rows = S.pub.entries.filter((e) => e.eventId === id).map((e) => ({ e, st: sideStats(S.pub.matches.filter((m) => m.eventId === id), (m) => (m.sideA.entryId === e.id ? 'A' : m.sideB.entryId === e.id ? 'B' : null)) })).sort((a, b) => b.st.won - a.st.won || b.st.gw - a.st.gw);
+        body.append(tableEl(ev.name + '-leaders', ['#', 'Entry', 'Matches won', 'Played', 'Games won', 'Points for'], rows.map((r, i) => [i + 1, link('#/entry/' + r.e.id, r.e.name), r.st.won, r.st.played, r.st.gw, r.st.pf])));
+      }
     },
   };
   show[evTab]?.();

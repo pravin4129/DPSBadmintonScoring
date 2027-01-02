@@ -72,6 +72,8 @@ export function myMatches(root) {
   const base = !ev ? P.matches.filter((m) => m.state !== 'Scheduled') : !B.stage ? P.matches.filter((m) => m.eventId === ev.id && m.state !== 'Scheduled') : ev.type === 'team' ? (B.tie ? P.matches.filter((m) => m.tieId === B.tie) : P.matches.filter((m) => m.eventId === ev.id && inStage(m) && m.state !== 'Scheduled')) : P.matches.filter((m) => m.eventId === ev.id && inStage(m));
   const tab = STATUS_TABS.find((t) => t[0] === B.status) || STATUS_TABS[0];
   const list = base.filter(tab[2]).sort(byPriority);
+  // Use unfiltered list for accordions (shows all events)
+  const allMatches = P.matches.filter((m) => m.state !== 'Scheduled').filter(tab[2]).sort(byPriority);
 
   // Live search filters cards in place so the input keeps focus while typing
   const applySearch = (wrap) => {
@@ -108,26 +110,24 @@ export function myMatches(root) {
     )
   ) : null;
 
-  // Group by event (no event chosen) or by pool/stage (event chosen, no stage); flat list otherwise
-  const groupKey = !ev ? (m) => ix.events[m.eventId]?.name || 'Unknown' : !B.stage ? groupName : null;
-  let groups = groupKey ? [...list.reduce((acc, m) => acc.set(groupKey(m), [...(acc.get(groupKey(m)) || []), m]), new Map())] : [];
+  // Always group by event in accordions (using unfiltered list)
+  const groupKey = (m) => ix.events[m.eventId]?.name || 'Unknown';
+  let groups = [...allMatches.reduce((acc, m) => acc.set(groupKey(m), [...(acc.get(groupKey(m)) || []), m]), new Map())];
   // Sort groups by event order (team first, then singles by creation date)
-  if (!ev) {
-    const eventOrder = Object.fromEntries(P.events.map((e, i) => [e.name, i]));
-    groups.sort(([a], [b]) => (eventOrder[a] ?? 999) - (eventOrder[b] ?? 999));
-  }
-  const sub = (ms) => (!ev ? [...ms.reduce((acc, m) => acc.set(groupName(m), [...(acc.get(groupName(m)) || []), m]), new Map())] : [[null, ms]]);
+  const eventOrder = Object.fromEntries(P.events.map((e, i) => [e.name, i]));
+  groups.sort(([a], [b]) => (eventOrder[a] ?? 999) - (eventOrder[b] ?? 999));
+  const sub = (ms) => [...ms.reduce((acc, m) => acc.set(groupName(m), [...(acc.get(groupName(m)) || []), m]), new Map())];
   const results = h('div', { class: 'rm-results' },
-    groupKey ? groups.map(([name, ms]) => {
-      const key = (ev?.id || '') + '|' + name, open = accordionState.get(key) !== false;
+    groups.map(([name, ms]) => {
+      const key = 'event|' + name, open = accordionState.get(key) !== false;
       const live = ms.filter(isLive).length;
       return h('section', { class: 'rm-group' },
         h('button', { type: 'button', class: 'rm-ghead' + (open ? ' open' : ''), 'aria-expanded': String(open), onclick: () => { accordionState.set(key, !open); rerender(); } },
           h('span', { class: 'accordion-icon' }, '▸'), h('span', { class: 'rm-gname' }, name),
           live ? h('span', { class: 'badge live' }, live + ' live') : null, h('span', { class: 'rm-count' }, ms.length)),
-        open ? sub(ms).map(([pool, pms]) => h('div', null, pool && sub(ms).length > 1 ? h('div', { class: 'rm-sub' }, pool) : null, h('div', { class: 'grid' }, pms.map(card)))) : null);
-    }) : h('div', { class: 'grid' }, list.map(card)),
-    h('p', { class: 'mut rm-empty', hidden: list.some((m) => !B.q || searchText(m).includes(B.q)) || null }, list.length ? 'No matches match your search.' : `No matches in “${tab[1]}”.`));
+        open ? sub(ms).map(([pool, pms]) => h('div', null, pool ? h('div', { class: 'rm-sub' }, pool) : null, h('div', { class: 'grid' }, pms.map(card)))) : null);
+    }),
+    h('p', { class: 'mut rm-empty', hidden: allMatches.some((m) => !B.q || searchText(m).includes(B.q)) || null }, allMatches.length ? 'No matches match your search.' : `No matches in “${tab[1]}”.`));
   if (B.q) results.querySelectorAll('.rm-group').forEach((g) => { g.hidden = !!g.querySelector('.mc[data-q]') && !g.querySelector('.mc[data-q]:not([hidden])'); });
 
   put(root, h('h1', null, 'Matches'),

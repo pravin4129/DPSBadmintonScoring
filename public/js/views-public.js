@@ -6,9 +6,36 @@ const link = (href, text) => h('a', { href }, text);
 const badge = (m) => h('span', { class: 'badge' + (isLive(m) ? ' live' : m.state === 'Confirmed' ? ' ok' : '') }, isLive(m) ? (m.state === 'Suspended' ? 'Suspended' : 'LIVE') : stateLabel(m));
 const rerender = () => window.dispatchEvent(new Event('rerender'));
 
+// Helper to get stage label and pool info
+const getStageInfo = (m) => {
+  const tie = m.tieId ? ix.ties[m.tieId] : null;
+  const stage = tie?.stage || m.stage;
+  let stageLabel = '';
+  let poolInfo = '';
+  
+  if (stage) {
+    if (stage === 'POOL') {
+      const pool = m.poolId ? ix.pools[m.poolId] : (tie?.poolId ? ix.pools[tie.poolId] : null);
+      poolInfo = pool ? pool.name : '';
+      stageLabel = 'Pool';
+    } else if (stage === 'QF') {
+      stageLabel = 'QF';
+    } else if (stage === 'SF') {
+      stageLabel = 'SF';
+    } else if (stage === 'F') {
+      stageLabel = 'Final';
+    } else {
+      stageLabel = stage;
+    }
+  }
+  
+  return { stageLabel, poolInfo };
+};
+
 // ---------- Match card ----------
 export function matchCard(m) {
   const ev = evOf(m), live = isLive(m), u = unit(m), fol = follows.get();
+  const { stageLabel, poolInfo } = getStageInfo(m);
   const row = (s) => {
     const i = s === 'A' ? 0 : 1, eid = m['side' + s].entryId;
     const gw = live ? m.live?.wins?.[s] : u ? u.games.filter((g) => g[i] > g[1 - i]).length : '';
@@ -18,8 +45,9 @@ export function matchCard(m) {
       eid ? h('button', { class: 'star' + (fol.has(eid) ? ' on' : ''), title: 'Follow', onclick: (e) => { e.stopPropagation(); follows.toggle(eid); rerender(); } }, '★') : null,
       h('span', { class: 'gw' }, gw), h('span', { class: 'pt' }, live ? m.live?.score?.[s] ?? 0 : ''));
   };
+  const stageBadge = stageLabel ? h('span', { class: 'badge stage' }, poolInfo ? `${stageLabel} ${poolInfo}` : stageLabel) : null;
   return h('div', { class: 'card mc click', onclick: () => go('#/match/' + m.id), style: 'cursor:pointer' },
-    h('div', { class: 'meta' }, h('span', null, `${ev?.name || ''} · ${m.label}`), h('span', null, [m.court, fmtTime(m.time)].filter(Boolean).join(' · ')), badge(m)),
+    h('div', { class: 'meta' }, h('span', null, `${ev?.name || ''} · ${m.label}`), h('span', null, [m.court, fmtTime(m.time)].filter(Boolean).join(' · ')), badge(m), stageBadge),
     row('A'), row('B'),
     u && !live ? h('div', { class: 'mut' }, u.games.map((g) => g.join('-')).join('  '), u.type && u.type !== 'normal' ? ` (${stateLabel(m)})` : '') : null,
     live && m.scorerName ? h('div', { class: 'mut' }, `Scorer: ${m.scorerName}`) : null);
@@ -40,6 +68,7 @@ const eventAccordionState = new Map();
 // Scoreboard-style card for a match in play: names, finished games, current points
 export function liveCard(m) {
   const ev = evOf(m), L = m.live || {}, fol = follows.get(), games = L.games || [];
+  const { stageLabel, poolInfo } = getStageInfo(m);
   const row = (s) => {
     const i = s === 'A' ? 0 : 1, side = m['side' + s], o = s === 'A' ? 'B' : 'A', pts = L.score?.[s] ?? 0;
     return h('div', { class: 'lc-row' + (L.server === s ? ' srv' : '') },
@@ -51,8 +80,9 @@ export function liveCard(m) {
       h('div', { class: 'lc-pts' + (pts > (L.score?.[o] ?? 0) ? ' lead' : '') }, pts));
   };
   const note = [`Game ${L.gameNo || 1}`, L.prompt && L.prompt !== 'match_end' ? L.prompt.replace(/_/g, ' ') : null, m.scorerName ? `Scorer: ${m.scorerName}` : null].filter(Boolean).join(' · ');
+  const stageBadge = stageLabel ? h('span', { class: 'badge stage' }, poolInfo ? `${stageLabel} ${poolInfo}` : stageLabel) : null;
   return h('div', { class: 'card lc' + (m.state === 'Suspended' ? ' susp' : ''), onclick: () => go('#/match/' + m.id) },
-    h('div', { class: 'lc-top' }, badge(m), h('span', { class: 'lc-ev' }, `${ev?.name || ''} · ${m.label}`), m.court ? h('span', { class: 'lc-court' }, m.court) : null),
+    h('div', { class: 'lc-top' }, badge(m), stageBadge, h('span', { class: 'lc-ev' }, `${ev?.name || ''} · ${m.label}`), m.court ? h('span', { class: 'lc-court' }, m.court) : null),
     row('A'), row('B'),
     h('div', { class: 'lc-foot' }, note));
 }

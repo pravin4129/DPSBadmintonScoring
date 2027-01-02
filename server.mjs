@@ -1128,7 +1128,11 @@ route('POST', '/api/matches/:id/restart', (c) => {
 
 // --- team ties & line-ups
 const captainEntry = (c, entryId) => { role(c, 'captain'); if (c.u.entryId !== entryId) throw forbid('Not your team'); return must('entries', entryId, 'Team'); };
-const squadOf = (e) => (e.playerIds || []).map((id) => by('players', id)).filter((p) => p && p.status !== 'unavailable');
+const squadOf = (e) => {
+  // Always use team playerIds if available (team is source of truth for squad composition)
+  const playerIds = e.teamId ? by('teams', e.teamId)?.playerIds : e.playerIds;
+  return (playerIds || []).map((id) => by('players', id)).filter((p) => p && p.status !== 'unavailable');
+};
 const storeLineup = (tieId, entryId, kind, slots) => {
   let l = db.lineups.find((x) => x.tieId === tieId && x.entryId === entryId && x.kind === kind);
   if (!l) db.lineups.push((l = { id: nextId('LU'), tieId, entryId, kind }));

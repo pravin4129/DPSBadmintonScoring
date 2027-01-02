@@ -175,6 +175,7 @@ export function validateLineup(template, constraints, squad, lineup, complete = 
     if (new Set(ids).size !== ids.length) errors.push({ rule: 'Same player twice in one match', msg: `${s.id}: same player picked twice` });
     ids.forEach((id, i) => {
       if (!by[id]) { errors.push({ rule: 'Not in squad', msg: `${s.id}: ${id} is not in the squad` }); return; }
+      if (by[id].status === 'unavailable') errors.push({ rule: 'Player unavailable', msg: `${s.id}: ${nm(id)} is unavailable (${by[id].unavailabilityReason || 'No reason'})` });
       if (by[id].gender !== need[i]) errors.push({ rule: 'Player gender must match the slot', msg: `${s.id}: ${nm(id)} has the wrong gender` });
       count[id] = (count[id] || 0) + 1;
       if (need.length === 1) singles[id] = (singles[id] || 0) + 1;

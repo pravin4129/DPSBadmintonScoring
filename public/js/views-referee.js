@@ -38,17 +38,6 @@ export function myMatches(root) {
   const u = session.user, P = S.pub;
   const tiesMine = P.ties.filter((t) => t.refereeId === u.id && t.state !== 'Completed' && t.entryAId && t.entryBId);
   
-  // Get ties needing matches (team events with scheduled slots not yet created)
-  const ev = ix.events[B.event];
-  const tiesNeedingMatches = ev?.type === 'team' && B.stage ? P.ties.filter((t) => {
-    if (t.eventId !== ev.id) return false;
-    if (B.stage.startsWith('stage:')) {
-      return t.stage === B.stage.slice(6) && t.state !== 'Completed';
-    } else {
-      return t.poolId === B.stage && t.state !== 'Completed';
-    }
-  }) : [];
-  
   const quick = (m) => ['Ready', 'In progress', 'Suspended', 'Completed'].includes(m.state) && !m.tieId ? h('button', { class: 'btn sm alt rm-quick', title: 'Testing shortcut: generate a random score, save and confirm the result', onclick: async () => { if (confirm(`Generate a RANDOM result for ${m.label} and confirm it? (testing only)`) && await run(() => api('POST', `/api/matches/${m.id}/quick-result`, {}), 'Random result saved and confirmed')) { await load(); rerender(); } } }, '⚡ Random') : null;
   const action = (m) => {
     if (m.state === 'Confirmed' && !canRestart(m, P.matches)) return null;
@@ -68,6 +57,16 @@ export function myMatches(root) {
   const sel = (key, label, opts) => h('label', null, label, h('select', { value: B[key], onchange: (e) => { B[key] = e.target.value; if (key === 'event') B.stage = B.tie = ''; if (key === 'stage') B.tie = ''; rerender(); } }, h('option', { value: '' }, 'All'), opts.map(([v, t]) => h('option', { value: v, selected: B[key] === v }, t))));
   const inStage = (n) => (B.stage.startsWith('stage:') ? n.stage === B.stage.slice(6) : n.poolId === B.stage);
   const ties = ev?.type === 'team' && B.stage ? P.ties.filter((t) => t.eventId === ev.id && inStage(t)) : [];
+  
+  // Get ties needing matches (team events with scheduled slots not yet created)
+  const tiesNeedingMatches = ev?.type === 'team' && B.stage ? P.ties.filter((t) => {
+    if (t.eventId !== ev.id) return false;
+    if (B.stage.startsWith('stage:')) {
+      return t.stage === B.stage.slice(6) && t.state !== 'Completed';
+    } else {
+      return t.poolId === B.stage && t.state !== 'Completed';
+    }
+  }) : [];
   const base = !ev ? P.matches.filter((m) => m.state !== 'Scheduled') : !B.stage ? P.matches.filter((m) => m.eventId === ev.id && m.state !== 'Scheduled') : ev.type === 'team' ? (B.tie ? P.matches.filter((m) => m.tieId === B.tie) : P.matches.filter((m) => m.eventId === ev.id && inStage(m) && m.state !== 'Scheduled')) : P.matches.filter((m) => m.eventId === ev.id && inStage(m));
   const tab = STATUS_TABS.find((t) => t[0] === B.status) || STATUS_TABS[0];
   const list = base.filter(tab[2]).sort(byPriority);

@@ -6,10 +6,12 @@ import { matchCard, tieCard } from './views-public.js';
 const rerender = () => window.dispatchEvent(new Event('rerender'));
 const B = { event: '', stage: '', tie: '', status: 'active', q: '', open: false };
 
-// Initialize with first team event selected if available
-if (!B.event) {
-  const teamEvent = S.pub.events?.find((e) => e.type === 'team');
-  if (teamEvent) B.event = teamEvent.id;
+// Initialize with first team event selected if available (done after data loads)
+function initDefaults() {
+  if (!B.event && S.pub?.events) {
+    const teamEvent = S.pub.events.find((e) => e.type === 'team');
+    if (teamEvent) B.event = teamEvent.id;
+  }
 }
 const accordionState = new Map();
 const STATUS_TABS = [
@@ -42,6 +44,10 @@ const canRestart = (m, matches) => {
 
 export function myMatches(root) {
   const u = session.user, P = S.pub;
+  
+  // Initialize defaults on first render
+  initDefaults();
+  
   const tiesMine = P.ties.filter((t) => t.refereeId === u.id && t.state !== 'Completed' && t.entryAId && t.entryBId);
   
   const quick = (m) => ['Ready', 'In progress', 'Suspended', 'Completed'].includes(m.state) && !m.tieId ? h('button', { class: 'btn sm alt rm-quick', title: 'Testing shortcut: generate a random score, save and confirm the result', onclick: async () => { if (confirm(`Generate a RANDOM result for ${m.label} and confirm it? (testing only)`) && await run(() => api('POST', `/api/matches/${m.id}/quick-result`, {}), 'Random result saved and confirmed')) { await load(); rerender(); } } }, '⚡ Random') : null;

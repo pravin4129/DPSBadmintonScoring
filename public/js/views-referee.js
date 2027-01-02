@@ -38,6 +38,17 @@ export function myMatches(root) {
   const u = session.user, P = S.pub;
   const tiesMine = P.ties.filter((t) => t.refereeId === u.id && t.state !== 'Completed' && t.entryAId && t.entryBId);
   
+  // Get ties needing matches (team events with scheduled slots not yet created)
+  const ev = ix.events[B.event];
+  const tiesNeedingMatches = ev?.type === 'team' && B.stage ? P.ties.filter((t) => {
+    if (t.eventId !== ev.id) return false;
+    if (B.stage.startsWith('stage:')) {
+      return t.stage === B.stage.slice(6) && t.state !== 'Completed';
+    } else {
+      return t.poolId === B.stage && t.state !== 'Completed';
+    }
+  }) : [];
+  
   const quick = (m) => ['Ready', 'In progress', 'Suspended', 'Completed'].includes(m.state) && !m.tieId ? h('button', { class: 'btn sm alt rm-quick', title: 'Testing shortcut: generate a random score, save and confirm the result', onclick: async () => { if (confirm(`Generate a RANDOM result for ${m.label} and confirm it? (testing only)`) && await run(() => api('POST', `/api/matches/${m.id}/quick-result`, {}), 'Random result saved and confirmed')) { await load(); rerender(); } } }, '⚡ Random') : null;
   const action = (m) => {
     if (m.state === 'Confirmed' && !canRestart(m, P.matches)) return null;
@@ -87,6 +98,35 @@ export function myMatches(root) {
       B.tie ? h('a', { class: 'btn', href: '#/tie/' + B.tie }, 'Open tie page') : null,
       filterCount ? h('button', { type: 'button', class: 'btn', onclick: () => { B.event = B.stage = B.tie = ''; rerender(); } }, '✕ Clear filters') : null));
 
+  // Create Matches section for team events
+  const createMatchesSection = tiesNeedingMatches.length ? h('div', { class: 'card rm-create-matches' },
+    h('h3', null, '📋 Create Matches - Team Ties'),
+    h('p', { class: 'mut' }, 'Select a tie to create individual matches (singles, doubles, etc.)'),
+    h('div', { class: 'rm-ties-grid' }, tiesNeedingMatches.map((t) => {
+      const tieMatches = P.matches.filter((m) => m.tieId === t.id);
+      const created = tieMatches.filter((m) => m.state !== 'Scheduled').length;
+      const total = (ev.template || []).length;
+      const progress = Math.round((created / total) * 100) || 0;
+      const lineupsReady = !!t.lineupSubmitted?.[t.entryAId] && !!t.lineupSubmitted?.[t.entryBId];
+      
+      return h('div', { class: 'rm-tie-card', onclick: () => go('#/tie/' + t.id) },
+        h('div', { class: 'rm-tie-header' },
+          h('span', { class: 'rm-tie-label' }, t.label),
+          h('span', { class: 'badge' + (progress === 100 ? ' ok' : progress > 0 ? ' warn' : '') }, `${progress}% Complete`)
+        ),
+        h('div', { class: 'rm-tie-teams' },
+          h('span', { class: 'rm-tie-team' }, entryName(t.entryAId) || 'TBD'),
+          h('span', { class: 'rm-tie-vs' }, 'vs'),
+          h('span', { class: 'rm-tie-team' }, entryName(t.entryBId) || 'TBD')
+        ),
+        h('div', { class: 'rm-tie-status' },
+          lineupsReady ? h('span', { class: 'rm-status-ok' }, '✓ Line-ups ready') : h('span', { class: 'rm-status-warn' }, '⏳ Waiting for line-ups'),
+          h('span', { class: 'mut' }, `${created}/${total} matches created`)
+        )
+      );
+    }))
+  ) : null;
+
   // Group by event (no event chosen) or by pool/stage (event chosen, no stage); flat list otherwise
   const groupKey = !ev ? (m) => ix.events[m.eventId]?.name || 'Unknown' : !B.stage ? groupName : null;
   let groups = groupKey ? [...list.reduce((acc, m) => acc.set(groupKey(m), [...(acc.get(groupKey(m)) || []), m]), new Map())] : [];
@@ -111,7 +151,7 @@ export function myMatches(root) {
 
   put(root, h('h1', null, 'Matches'),
     tiesMine.length ? h('div', null, h('h2', null, 'My team ties'), h('div', { class: 'grid' }, tiesMine.map(tieCard))) : null,
-    toolbar, filters, results);
+    toolbar, filters, createMatchesSection, results);
 }
 
 // ---------------- Scoring console ----------------

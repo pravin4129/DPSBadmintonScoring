@@ -548,6 +548,19 @@ button.sc-panel:active:not(:disabled) { transform: scale(.97); filter: brightnes
 .rm-fsum { flex: 1; min-width: 0; text-align: right; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rm-filters .filter-group { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px 12px; margin-top: 12px; }
 .rm-filters .filter-group label { min-width: 0; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .4px; color: var(--mut); }
+.rm-create-matches { margin-bottom: 16px; }
+.rm-create-matches h3 { margin: 0 0 8px; font-size: 16px; }
+.rm-ties-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.rm-tie-card { background: #f8fafc; border: 1px solid #e5e7eb; border-radius: 10px; padding: 14px; cursor: pointer; transition: all 0.2s ease; }
+.rm-tie-card:hover { border-color: var(--g); box-shadow: 0 2px 8px rgba(0,0,0,0.08); transform: translateY(-2px); }
+.rm-tie-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.rm-tie-label { font-weight: 700; font-size: 14px; }
+.rm-tie-teams { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.rm-tie-team { flex: 1; font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rm-tie-vs { font-size: 11px; font-weight: 700; color: var(--mut); text-transform: uppercase; }
+.rm-tie-status { display: flex; flex-direction: column; gap: 4px; }
+.rm-status-ok { color: var(--g); font-weight: 600; font-size: 12px; }
+.rm-status-warn { color: #f59e0b; font-weight: 600; font-size: 12px; }
 .rm-filters select { width: 100%; min-width: 0; min-height: 44px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink); text-transform: none; letter-spacing: 0; font-weight: 500; }
 .rm-filters select:focus { outline: none; border-color: var(--g); box-shadow: 0 0 0 3px rgba(11,107,79,.18); }
 .rm-filters .rm-factions { display: flex; gap: 8px; margin: 12px 15px 15px; flex-wrap: wrap; }

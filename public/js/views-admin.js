@@ -335,7 +335,22 @@ export function players(root) {
                 return;
               }
               try {
-                await run(() => api('POST', '/api/players/import', { commit: true, rows: [{ player_id: edit.id || p.id, name: edit.name || p.name, gender: edit.gender || p.gender, category: edit.category || p.category, date_of_birth: edit.dob || p.dob, flat: edit.flat || p.flat, phone: edit.phone || p.phone, email: p.email, club: edit.club || p.club, status: edit.status || p.status, unavailability_reason: edit.unavailabilityReason || p.unavailabilityReason }] }).then((x) => { if (x.errors) throw new Error(x.rows[0].errors.join('; ')); } }));
+                const rowData = {
+                  player_id: edit.id || p.id,
+                  name: edit.name || p.name,
+                  gender: edit.gender || p.gender,
+                  category: edit.category || p.category,
+                  date_of_birth: edit.dob || p.dob,
+                  flat: edit.flat || p.flat,
+                  phone: edit.phone || p.phone,
+                  email: p.email,
+                  club: edit.club || p.club,
+                  status: edit.status || p.status,
+                  unavailability_reason: edit.unavailabilityReason || p.unavailabilityReason
+                };
+                await run(() => api('POST', '/api/players/import', { commit: true, rows: [rowData] }).then((x) => {
+                  if (x.errors) throw new Error(x.rows[0].errors.join('; '));
+                }));
                 toast('Saved');
                 inlineEditState.editingId = null;
                 inlineEditState.editData = {};

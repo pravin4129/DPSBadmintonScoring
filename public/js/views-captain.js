@@ -84,6 +84,34 @@ function teamHome(root, { entry, ev, squad, plan, savePlan, back }) {
   ties.sort((a, b) => isDone(a) - isDone(b) || String(a.time || '9').localeCompare(String(b.time || '9')) || String(a.label).localeCompare(String(b.label)));
   const due = ties.filter((t) => !isDone(t) && (t.entryAId && t.entryBId)).length;
   const ed = slotEditor(ev, squad, plan || {}, { complete: false });
+
+  // Password change modal
+  const pwModal = h('dialog', { class: 'modal' },
+    h('div', { class: 'card' },
+      h('h2', null, 'Change password'),
+      h('form', { onsubmit: async (e) => {
+        e.preventDefault();
+        const current = pwModal.querySelector('[name=current]').value;
+        const newPw = pwModal.querySelector('[name=new]').value;
+        const confirm = pwModal.querySelector('[name=confirm]').value;
+        if (newPw !== confirm) return toast('Passwords do not match', true);
+        if (newPw.length < 4) return toast('Password must be at least 4 characters', true);
+        if (await run(() => api('POST', '/api/user/change-password', { currentPassword: current, newPassword: newPw }), 'Password changed')) {
+          pwModal.close();
+          pwModal.querySelector('form').reset();
+        }
+      } },
+        h('label', null, 'Current password', h('input', { name: 'current', type: 'password', required: true })),
+        h('label', null, 'New password', h('input', { name: 'new', type: 'password', required: true, minlength: 4 })),
+        h('label', null, 'Confirm new password', h('input', { name: 'confirm', type: 'password', required: true, minlength: 4 })),
+        h('div', { class: 'row' },
+          h('button', { type: 'button', class: 'btn alt', onclick: () => { pwModal.close(); pwModal.querySelector('form').reset(); } }, 'Cancel'),
+          h('button', { type: 'submit', class: 'btn' }, 'Change password')
+        )
+      )
+    )
+  );
+
   put(root,
     back ? h('button', { class: 'btn alt sm cap-back', onclick: back }, '← All teams') : null,
     h('div', { class: 'card cap-hero' },
@@ -93,7 +121,9 @@ function teamHome(root, { entry, ev, squad, plan, savePlan, back }) {
         h('div', null, h('b', null, ties.length), h('span', null, 'ties')),
         h('div', { class: due ? 'warn' : 'ok' }, h('b', null, due), h('span', null, 'line-ups due')),
         h('div', null, h('b', null, squad.length), h('span', null, 'players'))),
-      h('div', { class: 'cap-private' }, '🔒 Only you can see your line-ups until matches are created.')),
+      h('div', { class: 'cap-private' }, '🔒 Only you can see your line-ups until matches are created.'),
+      h('button', { class: 'btn alt sm', onclick: () => pwModal.showModal() }, 'Change password')),
+    pwModal,
     h('h2', null, 'Your ties'),
     ties.length ? h('div', { class: 'cap-ties' }, ties.map((t) => tieCard(t, entry.id))) : h('div', { class: 'card mut' }, 'No ties scheduled yet. Check back once the organiser publishes fixtures.'),
     h('h2', null, 'Squad'), squadCard(squad),

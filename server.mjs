@@ -983,6 +983,21 @@ route('POST', '/api/users/reset-passwords', (c) => {
   });
   return { success: true, count: db.users.length };
 });
+route('POST', '/api/user/change-password', (c) => {
+  if (!c.u) throw new HttpError(401, 'Not authenticated');
+  const b = c.b;
+  if (!b.currentPassword || !b.newPassword) throw bad('Current and new password are required');
+  if (String(b.newPassword || '').length < 4) throw bad('New password: at least 4 characters');
+  const u = db.users.find((x) => x.id === c.u.id);
+  if (!u || !u.salt || crypto.scryptSync(String(b.currentPassword || ''), u.salt, 32).toString('hex') !== u.hash) throw new HttpError(401, 'Current password is incorrect');
+  tx(['users', 'auditLog'], () => {
+    const { salt, hash } = hashPw(b.newPassword);
+    u.salt = salt;
+    u.hash = hash;
+    audit(c.u, 'users', u.id, 'Password changed by user', 'password change');
+  });
+  return { success: true };
+});
 
 // --- match flow
 const getMatch = (id) => must('matches', id, 'Match');

@@ -1,0 +1,649 @@
+{
+  "schemaVersion": 1,
+  "items": [
+    {
+      "id": "EN-0001",
+      "eventId": "E-0001",
+      "teamId": "TM004",
+      "name": "Rally Rulers",
+      "playerIds": [
+        "69",
+        "107",
+        "46",
+        "7",
+        "18",
+        "79",
+        "39"
+      ],
+      "captainId": "69",
+      "poolId": "PL-0001",
+      "seed": null,
+      "createdAt": "2026-12-24T15:10:47.170Z"
+    },
+    {
+      "id": "EN-0002",
+      "eventId": "E-0001",
+      "teamId": "TM008",
+      "name": "DPS Dynamites",
+      "playerIds": [
+        "105",
+        "12",
+        "1",
+        "65",
+        "41",
+        "90",
+        "67"
+      ],
+      "captainId": "105",
+      "poolId": "PL-0001",
+      "seed": null,
+      "createdAt": "2026-12-24T15:10:47.170Z"
+    },
+    {
+      "id": "EN-0003",
+      "eventId": "E-0001",
+      "teamId": "TM005",
+      "name": "Podium Predators",
+      "playerIds": [
+        "51",
+        "81",
+        "72",
+        "88",
+        "36",
+        "94",
+        "93"
+      ],
+      "captainId": "51",
+      "poolId": "PL-0001",
+      "seed": null,
+      "createdAt": "2026-12-24T15:10:47.170Z"
+    },
+    {
+      "id": "EN-0004",
+      "eventId": "E-0001",
+      "teamId": "TM002",
+      "name": "Court Crushers",
+      "playerIds": [
+        "70",
+        "68",
+        "56",
+        "89",
+        "96",
+        "84",
+        "11"
+      ],
+      "captainId": "70",
+      "poolId": "PL-0002",
+      "seed": null,
+      "createdAt": "2026-12-24T15:10:47.170Z"
+    },
+    {
+      "id": "EN-0005",
+      "eventId": "E-0001",
+      "teamId": "TM006",
+      "name": "Dropshot Dynamos",
+      "playerIds": [
+        "71",
+        "28",
+        "85",
+        "78",
+        "21",
+        "52",
+        "82"
+      ],
+      "captainId": "71",
+      "poolId": "PL-0002",
+      "seed": null,
+      "createdAt": "2026-12-24T15:10:47.171Z"
+    },
+    {
+      "id": "EN-0006",
+      "eventId": "E-0001",
+      "teamId": "TM007",
+      "name": "Garuda Smashers",
+      "playerIds": [
+        "13",
+        "106",
+        "80",
+        "104",
+        "14",
+        "54",
+        "99"
+      ],
+      "captainId": "13",
+      "poolId": "PL-0002",
+      "seed": null,
+      "createdAt": "2026-12-24T15:10:47.171Z"
+    },
+    {
+      "id": "EN-0007",
+      "eventId": "E-0001",
+      "teamId": "TM001",
+      "name": "Agni Aces",
+      "playerIds": [
+        "42",
+        "74",
+        "73",
+        "4",
+        "17",
+        "35",
+        "23"
+      ],
+      "captainId": "42",
+      "poolId": "PL-0003",
+      "seed": null,
+      "createdAt": "2026-12-24T15:10:47.171Z"
+    },
+    {
+      "id": "EN-0008",
+      "eventId": "E-0001",
+      "teamId": "TM003",
+      "name": "Net Ninjas",
+      "playerIds": [
+        "32",
+        "102",
+        "77",
+        "76",
+        "34",
+        "40",
+        "59"
+      ],
+      "captainId": "32",
+      "poolId": "PL-0003",
+      "seed": null,
+      "createdAt": "2026-12-24T15:10:47.171Z"
+    },
+    {
+      "id": "EN-0009",
+      "eventId": "E-0001",
+      "teamId": "TM009",
+      "name": "Birdie Bandits",
+      "playerIds": [
+        "26",
+        "87",
+        "98",
+        "91",
+        "100",
+        "49",
+        "8"
+      ],
+      "captainId": "26",
+      "poolId": "PL-0003",
+      "seed": null,
+      "createdAt": "2026-12-24T15:10:47.171Z"
+    },
+    {
+      "id": "EN-0053",
+      "eventId": "E-0008",
+      "name": "Atharv",
+      "playerIds": [
+        "6"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0032"
+    },
+    {
+      "id": "EN-0054",
+      "eventId": "E-0008",
+      "name": "Atharv Kumar",
+      "playerIds": [
+        "15"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0034"
+    },
+    {
+      "id": "EN-0056",
+      "eventId": "E-0008",
+      "name": "Rakshit Vansh",
+      "playerIds": [
+        "119"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0033"
+    },
+    {
+      "id": "EN-0057",
+      "eventId": "E-0008",
+      "name": "Adwit Mohnot",
+      "playerIds": [
+        "25"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0032"
+    },
+    {
+      "id": "EN-0058",
+      "eventId": "E-0008",
+      "name": "S Nikshith",
+      "playerIds": [
+        "33"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0031"
+    },
+    {
+      "id": "EN-0059",
+      "eventId": "E-0008",
+      "name": "Aarav",
+      "playerIds": [
+        "123"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0034"
+    },
+    {
+      "id": "EN-0060",
+      "eventId": "E-0008",
+      "name": "Nitin Vasu",
+      "playerIds": [
+        "125"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0032"
+    },
+    {
+      "id": "EN-0063",
+      "eventId": "E-0008",
+      "name": "Anshin Gupta",
+      "playerIds": [
+        "126"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0034"
+    },
+    {
+      "id": "EN-0064",
+      "eventId": "E-0008",
+      "name": "Kritarth Machchhar",
+      "playerIds": [
+        "128"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0034"
+    },
+    {
+      "id": "EN-0065",
+      "eventId": "E-0008",
+      "name": "Daksh Gulati",
+      "playerIds": [
+        "44"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0031"
+    },
+    {
+      "id": "EN-0066",
+      "eventId": "E-0009",
+      "name": "Kiyansh Sharma",
+      "playerIds": [
+        "110"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0030"
+    },
+    {
+      "id": "EN-0067",
+      "eventId": "E-0009",
+      "name": "Ritvik Kumar",
+      "playerIds": [
+        "16"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0029"
+    },
+    {
+      "id": "EN-0068",
+      "eventId": "E-0009",
+      "name": "Vishnuraj. Nagalikar",
+      "playerIds": [
+        "22"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0028"
+    },
+    {
+      "id": "EN-0069",
+      "eventId": "E-0009",
+      "name": "Reyansh Ved",
+      "playerIds": [
+        "24"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0028"
+    },
+    {
+      "id": "EN-0070",
+      "eventId": "E-0009",
+      "name": "Abhigyan Behera",
+      "playerIds": [
+        "27"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0027"
+    },
+    {
+      "id": "EN-0071",
+      "eventId": "E-0009",
+      "name": "Charvik",
+      "playerIds": [
+        "121"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0029"
+    },
+    {
+      "id": "EN-0072",
+      "eventId": "E-0009",
+      "name": "Yuvaan",
+      "playerIds": [
+        "31"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0027"
+    },
+    {
+      "id": "EN-0073",
+      "eventId": "E-0009",
+      "name": "Shreyansh Satwik Sahu",
+      "playerIds": [
+        "124"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0027"
+    },
+    {
+      "id": "EN-0074",
+      "eventId": "E-0009",
+      "name": "Advik Sinha",
+      "playerIds": [
+        "43"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0030"
+    },
+    {
+      "id": "EN-0075",
+      "eventId": "E-0010",
+      "name": "Iniyan",
+      "playerIds": [
+        "113"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0035"
+    },
+    {
+      "id": "EN-0076",
+      "eventId": "E-0010",
+      "name": "Rishaan",
+      "playerIds": [
+        "116"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0035"
+    },
+    {
+      "id": "EN-0077",
+      "eventId": "E-0010",
+      "name": "Sharvarish Behera",
+      "playerIds": [
+        "120"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0035"
+    },
+    {
+      "id": "EN-0078",
+      "eventId": "E-0010",
+      "name": "Amritanshu",
+      "playerIds": [
+        "29"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0036"
+    },
+    {
+      "id": "EN-0079",
+      "eventId": "E-0010",
+      "name": "Mihir",
+      "playerIds": [
+        "122"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0036"
+    },
+    {
+      "id": "EN-0080",
+      "eventId": "E-0011",
+      "name": "Jazz srivastav",
+      "playerIds": [
+        "2"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0037"
+    },
+    {
+      "id": "EN-0081",
+      "eventId": "E-0011",
+      "name": "Rishita Sai Lingam",
+      "playerIds": [
+        "114"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0037"
+    },
+    {
+      "id": "EN-0082",
+      "eventId": "E-0012",
+      "name": "Sammita H Sunil",
+      "playerIds": [
+        "5"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0038"
+    },
+    {
+      "id": "EN-0083",
+      "eventId": "E-0012",
+      "name": "Josya Akshaya",
+      "playerIds": [
+        "111"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0039"
+    },
+    {
+      "id": "EN-0084",
+      "eventId": "E-0012",
+      "name": "Arshita Rathi",
+      "playerIds": [
+        "112"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0038"
+    },
+    {
+      "id": "EN-0086",
+      "eventId": "E-0012",
+      "name": "Avani Hegde",
+      "playerIds": [
+        "19"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0039"
+    },
+    {
+      "id": "EN-0087",
+      "eventId": "E-0012",
+      "name": "Nilayini",
+      "playerIds": [
+        "129"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0038"
+    },
+    {
+      "id": "EN-0088",
+      "eventId": "E-0013",
+      "name": "Chanvi",
+      "playerIds": [
+        "109"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0040"
+    },
+    {
+      "id": "EN-0089",
+      "eventId": "E-0013",
+      "name": "Gagana Rithvika",
+      "playerIds": [
+        "10"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0040"
+    },
+    {
+      "id": "EN-0090",
+      "eventId": "E-0013",
+      "name": "Dishita",
+      "playerIds": [
+        "20"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0040"
+    },
+    {
+      "id": "EN-0096",
+      "eventId": "E-0008",
+      "name": "RIYAAN KHATAI",
+      "playerIds": [
+        "3"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0033"
+    },
+    {
+      "id": "EN-0097",
+      "eventId": "E-0008",
+      "name": "Anay",
+      "playerIds": [
+        "30"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0033"
+    },
+    {
+      "id": "EN-0098",
+      "eventId": "E-0008",
+      "name": "Aayansh Chauhan",
+      "playerIds": [
+        "127"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0031"
+    },
+    {
+      "id": "EN-0099",
+      "eventId": "E-0010",
+      "name": "Vaibhav Goyal",
+      "playerIds": [
+        "117"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0035"
+    },
+    {
+      "id": "EN-0100",
+      "eventId": "E-0010",
+      "name": "Arman Vinju",
+      "playerIds": [
+        "37"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0036"
+    },
+    {
+      "id": "EN-0101",
+      "eventId": "E-0010",
+      "name": "Shanmukha Sriram Gorthi",
+      "playerIds": [
+        "38"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0036"
+    },
+    {
+      "id": "EN-0102",
+      "eventId": "E-0012",
+      "name": "Tanishi Pal",
+      "playerIds": [
+        "108"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0038"
+    },
+    {
+      "id": "EN-0103",
+      "eventId": "E-0012",
+      "name": "Navmi jha",
+      "playerIds": [
+        "118"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0039"
+    },
+    {
+      "id": "EN-0104",
+      "eventId": "E-0011",
+      "name": "Geethika",
+      "playerIds": [
+        "115"
+      ],
+      "captainId": null,
+      "seed": null,
+      "poolId": "PL-0037"
+    }
+  ]
+}

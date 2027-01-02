@@ -359,8 +359,8 @@ export function players(root) {
               } catch (e) {
                 toast(e.message, true);
               }
-            } }, 'Save'),
-            h('button', { class: 'btn sm alt', onclick: () => { inlineEditState.editingId = null; inlineEditState.editData = {}; rerender(); } }, 'Cancel')
+            } }, '✓'),
+            h('button', { class: 'btn sm alt', title: 'Cancel', onclick: () => { inlineEditState.editingId = null; inlineEditState.editData = {}; rerender(); } }, '✕')
           ))
         );
       }
@@ -376,8 +376,8 @@ export function players(root) {
         h('td', null, p.club || ''),
         h('td', null, h('span', { class: 'badge' + (isUnavailable ? ' warn' : ' ok') }, isUnavailable ? `Unavailable (${p.unavailabilityReason || 'No reason'})` : (inLineup ? 'Available (in lineup)' : 'Available'))),
         h('td', null, h('div', { class: 'row' },
-          h('button', { class: 'btn sm alt', onclick: (ev) => { ev.stopPropagation(); inlineEditState.editingId = p.id; inlineEditState.editData = {}; rerender(); } }, 'Edit'),
-          h('button', { class: 'btn sm red', onclick: (ev) => { ev.stopPropagation(); confirm('Delete ' + p.name + '?') && act(() => api('DELETE', '/api/players/' + p.id), 'Deleted'); } }, 'Delete')
+          h('button', { class: 'btn sm alt', title: 'Edit', onclick: (ev) => { ev.stopPropagation(); inlineEditState.editingId = p.id; inlineEditState.editData = {}; rerender(); } }, '✎'),
+          h('button', { class: 'btn sm red', title: 'Delete', onclick: (ev) => { ev.stopPropagation(); confirm('Delete ' + p.name + '?') && act(() => api('DELETE', '/api/players/' + p.id), 'Deleted'); } }, '🗑')
         ))
       );
     })))));

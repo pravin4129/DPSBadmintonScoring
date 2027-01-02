@@ -69,19 +69,6 @@ export function myMatches(root) {
   const sel = (key, label, opts) => h('label', null, label, h('select', { value: B[key], onchange: (e) => { B[key] = e.target.value; if (key === 'event') B.stage = B.tie = ''; if (key === 'stage') B.tie = ''; rerender(); } }, h('option', { value: '' }, 'All'), opts.map(([v, t]) => h('option', { value: v, selected: B[key] === v }, t))));
   const inStage = (n) => (B.stage.startsWith('stage:') ? n.stage === B.stage.slice(6) : n.poolId === B.stage);
   const ties = ev?.type === 'team' && B.stage ? P.ties.filter((t) => t.eventId === ev.id && inStage(t)) : [];
-  
-  // Get ties needing matches (team events with scheduled slots not yet created)
-  // Show all non-completed ties for the selected event (or filter by stage if selected)
-  const tiesNeedingMatches = ev?.type === 'team' ? P.ties.filter((t) => {
-    if (t.eventId !== ev.id) return false;
-    if (t.state === 'Completed') return false;
-    if (!B.stage) return true; // Show all ties if no stage selected
-    if (B.stage.startsWith('stage:')) {
-      return t.stage === B.stage.slice(6);
-    } else {
-      return t.poolId === B.stage;
-    }
-  }) : [];
   const base = !ev ? P.matches.filter((m) => m.state !== 'Scheduled') : !B.stage ? P.matches.filter((m) => m.eventId === ev.id && m.state !== 'Scheduled') : ev.type === 'team' ? (B.tie ? P.matches.filter((m) => m.tieId === B.tie) : P.matches.filter((m) => m.eventId === ev.id && inStage(m) && m.state !== 'Scheduled')) : P.matches.filter((m) => m.eventId === ev.id && inStage(m));
   const tab = STATUS_TABS.find((t) => t[0] === B.status) || STATUS_TABS[0];
   const list = base.filter(tab[2]).sort(byPriority);
@@ -113,32 +100,12 @@ export function myMatches(root) {
       filterCount ? h('button', { type: 'button', class: 'btn', onclick: () => { B.event = ''; const teamEvent = S.pub.events?.find((e) => e.type === 'team'); if (teamEvent) B.event = teamEvent.id; B.stage = B.tie = ''; rerender(); } }, '🔄 Reset') : null));
 
   // Create Matches section for team events
-  const createMatchesSection = ev?.type === 'team' ? h('div', { class: 'card rm-create-matches' },
-    h('h3', null, '📋 Team Ties - Create Matches'),
-    h('p', { class: 'mut' }, B.stage ? `Ties in ${stages.find(([v]) => v === B.stage)?.[1] || B.stage}` : `All ties in ${ev.name}. Select a pool/stage to filter.`),
-    tiesNeedingMatches.length ? h('div', { class: 'rm-ties-grid' }, tiesNeedingMatches.map((t) => {
-      const tieMatches = P.matches.filter((m) => m.tieId === t.id);
-      const created = tieMatches.filter((m) => m.state !== 'Scheduled').length;
-      const total = (ev.template || []).length;
-      const progress = total > 0 ? Math.round((created / total) * 100) : 0;
-      const lineupsReady = !!t.lineupSubmitted?.[t.entryAId] && !!t.lineupSubmitted?.[t.entryBId];
-      
-      return h('div', { class: 'rm-tie-card', onclick: () => go('#/tie/' + t.id) },
-        h('div', { class: 'rm-tie-header' },
-          h('span', { class: 'rm-tie-label' }, t.label),
-          total > 0 ? h('span', { class: 'badge' + (progress === 100 ? ' ok' : progress > 0 ? ' warn' : '') }, `${progress}% Complete`) : null
-        ),
-        h('div', { class: 'rm-tie-teams' },
-          h('span', { class: 'rm-tie-team' }, entryName(t.entryAId) || 'TBD'),
-          h('span', { class: 'rm-tie-vs' }, 'vs'),
-          h('span', { class: 'rm-tie-team' }, entryName(t.entryBId) || 'TBD')
-        ),
-        h('div', { class: 'rm-tie-status' },
-          lineupsReady ? h('span', { class: 'rm-status-ok' }, '✓ Line-ups ready') : h('span', { class: 'rm-status-warn' }, '⏳ Waiting for line-ups'),
-          total > 0 ? h('span', { class: 'mut' }, `${created}/${total} matches created`) : h('span', { class: 'mut' }, 'No template configured')
-        )
-      );
-    })) : h('p', { class: 'mut' }, 'No ties found for the selected filters.')
+  const createMatchesSection = ev?.type === 'team' && B.stage && B.tie ? h('div', { class: 'card rm-create-matches' },
+    h('div', { class: 'rm-setup-simple' },
+      h('h3', null, '🏸 Team Match Setup'),
+      h('p', { class: 'mut' }, `${entryName(ties[0]?.entryAId) || 'Team A'} vs ${entryName(ties[0]?.entryBId) || 'Team B'}`),
+      h('a', { class: 'btn', href: '#/tie/' + B.tie }, 'Open tie page to create matches')
+    )
   ) : null;
 
   // Group by event (no event chosen) or by pool/stage (event chosen, no stage); flat list otherwise

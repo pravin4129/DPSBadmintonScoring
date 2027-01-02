@@ -292,8 +292,8 @@ export function players(root) {
   
   put(root, h('h1', null, 'Player master'), h('div', { class: 'card' }, h('h2', null, 'Add or edit a player'), h('div', { class: 'form' },
     field('Player ID', (f.id = inp())), field('Name', (f.name = inp())), field('Gender', (f.gender = sel([['M', 'Male'], ['F', 'Female']], 'M'))), field('Category', (f.category = sel([['', '-'], ['Men', 'Men'], ['Women', 'Women'], ['Boys', 'Boys'], ['Girls', 'Girls'], ['Under 8 Boys', 'Under 8 Boys'], ['Under 8 Girls', 'Under 8 Girls'], ['Under 10 Boys', 'Under 10 Boys'], ['Under 10 Girls', 'Under 10 Girls'], ['Under 12 Boys', 'Under 12 Boys'], ['Under 12 Girls', 'Under 12 Girls'], ['Under 14 Boys', 'Under 14 Boys'], ['Under 14 Girls', 'Under 14 Girls'], ['Under 16 Boys', 'Under 16 Boys'], ['Under 16 Girls', 'Under 16 Girls'], ['Under 18 Boys', 'Under 18 Boys'], ['Under 18 Girls', 'Under 18 Girls']], ''))), field('Date of birth', (f.dob = inp({ type: 'date' }))), field('Flat', (f.flat = inp())), field('Phone', (f.phone = inp())), field('Email', (f.email = inp())), field('Club', (f.club = inp())),
-    field('Status', (f.status = sel([['available', 'Available'], ['unavailable', 'Unavailable']], 'available', { onchange: () => { formState.showUnavailabilityReason = f.status.value === 'unavailable'; rerender(); } }))),
-    formState.showUnavailabilityReason || f.status.value === 'unavailable' ? field('Unavailability reason', (f.unavailabilityReason = sel([['', '-'], ['injured', 'Injured'], ['sick', 'Sick'], ['away', 'Away'], ['other', 'Other']], ''))) : null,
+    field('Status', (f.status = sel([['available', 'Available'], ['unavailable', 'Unavailable']], 'available'))),
+    field('Unavailability reason', (f.unavailabilityReason = sel([['', '-'], ['injured', 'Injured'], ['sick', 'Sick'], ['away', 'Away'], ['other', 'Other']], ''))),
     h('button', { class: 'btn', onclick: async () => { 
       // Validate: cannot mark unavailable if in declared lineup
       if (f.status.value === 'unavailable' && isInDeclaredLineup(f.id.value)) {

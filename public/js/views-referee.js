@@ -5,6 +5,12 @@ import { matchCard, tieCard } from './views-public.js';
 
 const rerender = () => window.dispatchEvent(new Event('rerender'));
 const B = { event: '', stage: '', tie: '', status: 'active', q: '', open: false };
+
+// Initialize with first team event selected if available
+if (!B.event) {
+  const teamEvent = S.pub.events?.find((e) => e.type === 'team');
+  if (teamEvent) B.event = teamEvent.id;
+}
 const accordionState = new Map();
 const STATUS_TABS = [
   ['active', 'To play', (m) => ['Ready', 'In progress', 'Suspended'].includes(m.state)],
@@ -91,14 +97,14 @@ export function myMatches(root) {
     h('input', { type: 'search', class: 'rm-search', placeholder: 'Search team, player, match, court…', value: B.q, 'aria-label': 'Search matches', oninput: (e) => { B.q = e.target.value.trim().toLowerCase(); applySearch(results); } }));
 
   const filters = h('details', { class: 'card rm-filters', open: B.open || null, ontoggle: (e) => { B.open = e.target.open; } },
-    h('summary', null, h('span', { class: 'rm-ftitle' }, '⚙ Filters', filterCount ? h('span', { class: 'rm-count' }, filterCount) : null), h('span', { class: 'mut rm-fsum' }, summary)),
+    h('summary', null, h('span', { class: 'rm-ftitle' }, '🏸 Team Match Setup', filterCount ? h('span', { class: 'rm-count' }, filterCount) : null), h('span', { class: 'mut rm-fsum' }, summary)),
     h('div', { class: 'filter-group' },
-      sel('event', 'Event', P.events.map((e) => [e.id, e.name])),
+      sel('event', 'Team Event', P.events.filter((e) => e.type === 'team').map((e) => [e.id, e.name])),
       ev ? sel('stage', 'Pool / stage', stages) : null,
       ties.length ? sel('tie', 'Team tie', ties.map((t) => [t.id, `${t.label}: ${t.entryAId ? entryName(t.entryAId) : '?'} v ${t.entryBId ? entryName(t.entryBId) : '?'}`])) : null),
     h('div', { class: 'rm-factions' },
       B.tie ? h('a', { class: 'btn', href: '#/tie/' + B.tie }, 'Open tie page') : null,
-      filterCount ? h('button', { type: 'button', class: 'btn', onclick: () => { B.event = B.stage = B.tie = ''; rerender(); } }, '✕ Clear filters') : null));
+      filterCount ? h('button', { type: 'button', class: 'btn', onclick: () => { B.event = ''; const teamEvent = S.pub.events?.find((e) => e.type === 'team'); if (teamEvent) B.event = teamEvent.id; B.stage = B.tie = ''; rerender(); } }, '🔄 Reset') : null));
 
   // Create Matches section for team events
   const createMatchesSection = ev?.type === 'team' ? h('div', { class: 'card rm-create-matches' },

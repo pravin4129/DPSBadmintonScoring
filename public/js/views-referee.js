@@ -59,12 +59,15 @@ export function myMatches(root) {
   const ties = ev?.type === 'team' && B.stage ? P.ties.filter((t) => t.eventId === ev.id && inStage(t)) : [];
   
   // Get ties needing matches (team events with scheduled slots not yet created)
-  const tiesNeedingMatches = ev?.type === 'team' && B.stage ? P.ties.filter((t) => {
+  // Show all non-completed ties for the selected event (or filter by stage if selected)
+  const tiesNeedingMatches = ev?.type === 'team' ? P.ties.filter((t) => {
     if (t.eventId !== ev.id) return false;
+    if (t.state === 'Completed') return false;
+    if (!B.stage) return true; // Show all ties if no stage selected
     if (B.stage.startsWith('stage:')) {
-      return t.stage === B.stage.slice(6) && t.state !== 'Completed';
+      return t.stage === B.stage.slice(6);
     } else {
-      return t.poolId === B.stage && t.state !== 'Completed';
+      return t.poolId === B.stage;
     }
   }) : [];
   const base = !ev ? P.matches.filter((m) => m.state !== 'Scheduled') : !B.stage ? P.matches.filter((m) => m.eventId === ev.id && m.state !== 'Scheduled') : ev.type === 'team' ? (B.tie ? P.matches.filter((m) => m.tieId === B.tie) : P.matches.filter((m) => m.eventId === ev.id && inStage(m) && m.state !== 'Scheduled')) : P.matches.filter((m) => m.eventId === ev.id && inStage(m));
@@ -98,20 +101,20 @@ export function myMatches(root) {
       filterCount ? h('button', { type: 'button', class: 'btn', onclick: () => { B.event = B.stage = B.tie = ''; rerender(); } }, '✕ Clear filters') : null));
 
   // Create Matches section for team events
-  const createMatchesSection = tiesNeedingMatches.length ? h('div', { class: 'card rm-create-matches' },
-    h('h3', null, '📋 Create Matches - Team Ties'),
-    h('p', { class: 'mut' }, 'Select a tie to create individual matches (singles, doubles, etc.)'),
-    h('div', { class: 'rm-ties-grid' }, tiesNeedingMatches.map((t) => {
+  const createMatchesSection = ev?.type === 'team' ? h('div', { class: 'card rm-create-matches' },
+    h('h3', null, '📋 Team Ties - Create Matches'),
+    h('p', { class: 'mut' }, B.stage ? `Ties in ${stages.find(([v]) => v === B.stage)?.[1] || B.stage}` : `All ties in ${ev.name}. Select a pool/stage to filter.`),
+    tiesNeedingMatches.length ? h('div', { class: 'rm-ties-grid' }, tiesNeedingMatches.map((t) => {
       const tieMatches = P.matches.filter((m) => m.tieId === t.id);
       const created = tieMatches.filter((m) => m.state !== 'Scheduled').length;
       const total = (ev.template || []).length;
-      const progress = Math.round((created / total) * 100) || 0;
+      const progress = total > 0 ? Math.round((created / total) * 100) : 0;
       const lineupsReady = !!t.lineupSubmitted?.[t.entryAId] && !!t.lineupSubmitted?.[t.entryBId];
       
       return h('div', { class: 'rm-tie-card', onclick: () => go('#/tie/' + t.id) },
         h('div', { class: 'rm-tie-header' },
           h('span', { class: 'rm-tie-label' }, t.label),
-          h('span', { class: 'badge' + (progress === 100 ? ' ok' : progress > 0 ? ' warn' : '') }, `${progress}% Complete`)
+          total > 0 ? h('span', { class: 'badge' + (progress === 100 ? ' ok' : progress > 0 ? ' warn' : '') }, `${progress}% Complete`) : null
         ),
         h('div', { class: 'rm-tie-teams' },
           h('span', { class: 'rm-tie-team' }, entryName(t.entryAId) || 'TBD'),
@@ -120,10 +123,10 @@ export function myMatches(root) {
         ),
         h('div', { class: 'rm-tie-status' },
           lineupsReady ? h('span', { class: 'rm-status-ok' }, '✓ Line-ups ready') : h('span', { class: 'rm-status-warn' }, '⏳ Waiting for line-ups'),
-          h('span', { class: 'mut' }, `${created}/${total} matches created`)
+          total > 0 ? h('span', { class: 'mut' }, `${created}/${total} matches created`) : h('span', { class: 'mut' }, 'No template configured')
         )
       );
-    }))
+    })) : h('p', { class: 'mut' }, 'No ties found for the selected filters.')
   ) : null;
 
   // Group by event (no event chosen) or by pool/stage (event chosen, no stage); flat list otherwise

@@ -258,6 +258,8 @@ export function ociStorage(root) {
 
 // Persistent search state for players view
 let playersSearchState = { query: '' };
+// Track which player is being edited inline
+let inlineEditState = { editingId: null, editData: {} };
 
 export function players(root) {
   const f = {}, A = S.admin;
@@ -290,8 +292,8 @@ export function players(root) {
   
   put(root, h('h1', null, 'Player master'), h('div', { class: 'card' }, h('h2', null, 'Add or edit a player'), h('div', { class: 'form' },
     field('Player ID', (f.id = inp())), field('Name', (f.name = inp())), field('Gender', (f.gender = sel([['M', 'Male'], ['F', 'Female']], 'M'))), field('Category', (f.category = sel([['', '-'], ['Men', 'Men'], ['Women', 'Women'], ['Boys', 'Boys'], ['Girls', 'Girls'], ['Under 8 Boys', 'Under 8 Boys'], ['Under 8 Girls', 'Under 8 Girls'], ['Under 10 Boys', 'Under 10 Boys'], ['Under 10 Girls', 'Under 10 Girls'], ['Under 12 Boys', 'Under 12 Boys'], ['Under 12 Girls', 'Under 12 Girls'], ['Under 14 Boys', 'Under 14 Boys'], ['Under 14 Girls', 'Under 14 Girls'], ['Under 16 Boys', 'Under 16 Boys'], ['Under 16 Girls', 'Under 16 Girls'], ['Under 18 Boys', 'Under 18 Boys'], ['Under 18 Girls', 'Under 18 Girls']], ''))), field('Date of birth', (f.dob = inp({ type: 'date' }))), field('Flat', (f.flat = inp())), field('Phone', (f.phone = inp())), field('Email', (f.email = inp())), field('Club', (f.club = inp())),
-    field('Status', (f.status = sel([['available', 'Available'], ['unavailable', 'Unavailable']], 'available'))),
-    f.status.value === 'unavailable' ? field('Unavailability reason', (f.unavailabilityReason = sel([['', '-'], ['injured', 'Injured'], ['sick', 'Sick'], ['away', 'Away'], ['other', 'Other']], ''))) : null,
+    field('Status', (f.status = sel([['available', 'Available'], ['unavailable', 'Unavailable']], 'available', { onchange: () => { formState.showUnavailabilityReason = f.status.value === 'unavailable'; rerender(); } }))),
+    formState.showUnavailabilityReason || f.status.value === 'unavailable' ? field('Unavailability reason', (f.unavailabilityReason = sel([['', '-'], ['injured', 'Injured'], ['sick', 'Sick'], ['away', 'Away'], ['other', 'Other']], ''))) : null,
     h('button', { class: 'btn', onclick: async () => { 
       // Validate: cannot mark unavailable if in declared lineup
       if (f.status.value === 'unavailable' && isInDeclaredLineup(f.id.value)) {
@@ -312,11 +314,56 @@ export function players(root) {
     h('tbody', null, filteredPlayers.map((p) => {
       const isUnavailable = p.status === 'unavailable';
       const inLineup = isInDeclaredLineup(p.id);
-      return h('tr', { class: 'click' + (isUnavailable ? ' unavailable-row' : ''), onclick: () => fill(p) },
-        [p.id, p.name, p.gender, p.category || '', p.dob || '', p.flat || '', p.phone || '', p.club || '', 
-          h('td', null, h('span', { class: 'badge' + (isUnavailable ? ' warn' : ' ok') }, isUnavailable ? `Unavailable (${p.unavailabilityReason || 'No reason'})` : (inLineup ? 'Available (in lineup)' : 'Available')))
-        ].map((c) => h('td', null, c)),
-        h('td', null, h('button', { class: 'btn sm red', onclick: (ev) => { ev.stopPropagation(); confirm('Delete ' + p.name + '?') && act(() => api('DELETE', '/api/players/' + p.id), 'Deleted'); } }, 'Delete'))
+      const isEditing = inlineEditState.editingId === p.id;
+
+      if (isEditing) {
+        const edit = inlineEditState.editData;
+        return h('tr', { class: 'editing-row' },
+          h('td', null, h('input', { value: edit.id || p.id, style: 'width:60px;padding:4px' })),
+          h('td', null, h('input', { value: edit.name || p.name, style: 'width:120px;padding:4px', oninput: (e) => { edit.name = e.target.value; } })),
+          h('td', null, sel([['M', 'Male'], ['F', 'Female']], edit.gender || p.gender, { style: 'width:70px;padding:4px', onchange: (e) => { edit.gender = e.target.value; } })),
+          h('td', null, sel([['', '-'], ['Men', 'Men'], ['Women', 'Women'], ['Boys', 'Boys'], ['Girls', 'Girls'], ['Under 10 Boys', 'Under 10 Boys'], ['Under 10 Girls', 'Under 10 Girls'], ['Under 12 Boys', 'Under 12 Boys'], ['Under 12 Girls', 'Under 12 Girls'], ['Under 14 Boys', 'Under 14 Boys'], ['Under 14 Girls', 'Under 14 Girls'], ['Under 16 Boys', 'Under 16 Boys'], ['Under 16 Girls', 'Under 16 Girls'], ['Under 18 Boys', 'Under 18 Boys'], ['Under 18 Girls', 'Under 18 Girls']], edit.category || p.category || '', { style: 'width:100px;padding:4px', onchange: (e) => { edit.category = e.target.value; } })),
+          h('td', null, h('input', { type: 'date', value: edit.dob || p.dob || '', style: 'width:120px;padding:4px', oninput: (e) => { edit.dob = e.target.value; } })),
+          h('td', null, h('input', { value: edit.flat || p.flat || '', style: 'width:60px;padding:4px', oninput: (e) => { edit.flat = e.target.value; } })),
+          h('td', null, h('input', { value: edit.phone || p.phone || '', style: 'width:100px;padding:4px', oninput: (e) => { edit.phone = e.target.value; } })),
+          h('td', null, h('input', { value: edit.club || p.club || '', style: 'width:80px;padding:4px', oninput: (e) => { edit.club = e.target.value; } })),
+          h('td', null, sel([['available', 'Available'], ['unavailable', 'Unavailable']], edit.status || p.status || 'available', { style: 'width:100px;padding:4px', onchange: (e) => { edit.status = e.target.value; } })),
+          h('td', null, h('div', { class: 'row' },
+            h('button', { class: 'btn sm', onclick: async () => {
+              if (edit.status === 'unavailable' && isInDeclaredLineup(p.id)) {
+                toast('Cannot mark player as unavailable: they are in a declared lineup', true);
+                return;
+              }
+              try {
+                await run(() => api('POST', '/api/players/import', { commit: true, rows: [{ player_id: edit.id || p.id, name: edit.name || p.name, gender: edit.gender || p.gender, category: edit.category || p.category, date_of_birth: edit.dob || p.dob, flat: edit.flat || p.flat, phone: edit.phone || p.phone, email: p.email, club: edit.club || p.club, status: edit.status || p.status, unavailability_reason: edit.unavailabilityReason || p.unavailabilityReason }] }).then((x) => { if (x.errors) throw new Error(x.rows[0].errors.join('; ')); } }));
+                toast('Saved');
+                inlineEditState.editingId = null;
+                inlineEditState.editData = {};
+                await load();
+                rerender();
+              } catch (e) {
+                toast(e.message, true);
+              }
+            } }, 'Save'),
+            h('button', { class: 'btn sm alt', onclick: () => { inlineEditState.editingId = null; inlineEditState.editData = {}; rerender(); } }, 'Cancel')
+          ))
+        );
+      }
+
+      return h('tr', { class: 'click' + (isUnavailable ? ' unavailable-row' : '') },
+        h('td', null, p.id),
+        h('td', null, p.name),
+        h('td', null, p.gender),
+        h('td', null, p.category || ''),
+        h('td', null, p.dob || ''),
+        h('td', null, p.flat || ''),
+        h('td', null, p.phone || ''),
+        h('td', null, p.club || ''),
+        h('td', null, h('span', { class: 'badge' + (isUnavailable ? ' warn' : ' ok') }, isUnavailable ? `Unavailable (${p.unavailabilityReason || 'No reason'})` : (inLineup ? 'Available (in lineup)' : 'Available'))),
+        h('td', null, h('div', { class: 'row' },
+          h('button', { class: 'btn sm alt', onclick: (ev) => { ev.stopPropagation(); inlineEditState.editingId = p.id; inlineEditState.editData = {}; rerender(); } }, 'Edit'),
+          h('button', { class: 'btn sm red', onclick: (ev) => { ev.stopPropagation(); confirm('Delete ' + p.name + '?') && act(() => api('DELETE', '/api/players/' + p.id), 'Deleted'); } }, 'Delete')
+        ))
       );
     })))));
 }

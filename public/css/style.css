@@ -174,6 +174,8 @@ label.chk input { min-height: auto; }
 .tbl tr.selected td { background: #e3f2fd; border-left: 3px solid var(--blue); }
 .tbl tr.unavailable-row td { background: #fff5f5; opacity: 0.8; }
 .tbl tr.unavailable-row:hover td { background: #fee2e2; }
+.tbl tr.editing-row td { background: #f0f9ff; padding: 8px 4px; }
+.tbl tr.editing-row input, .tbl tr.editing-row select { font-size: 13px; }
 .tools { display: flex; gap: 6px; justify-content: flex-end; margin: 4px 0; }
 .err { color: var(--red); } .okc { color: var(--g); }
 .mc { display: block; color: inherit; }

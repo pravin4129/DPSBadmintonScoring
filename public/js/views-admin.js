@@ -260,6 +260,9 @@ export function players(root) {
   const f = {}, A = S.admin;
   if (!A) return put(root, h('p', null, 'Loading admin data...'));
   
+  // Search state
+  const searchState = { query: '' };
+  
   // Check if player is in any declared lineups
   const isInDeclaredLineup = (playerId) => {
     const lineups = A.lineups || [];
@@ -276,6 +279,15 @@ export function players(root) {
   };
   
   const fill = (p) => { f.id.value = p.id; f.name.value = p.name; f.gender.value = p.gender; f.category.value = p.category || ''; f.dob.value = p.dob || ''; f.flat.value = p.flat || ''; f.phone.value = p.phone || ''; f.email.value = p.email || ''; f.club.value = p.club || ''; f.status.value = p.status || 'available'; f.unavailabilityReason.value = p.unavailabilityReason || ''; window.scrollTo(0, 0); };
+  
+  // Filter players based on search query
+  const filteredPlayers = A.players.filter((p) => {
+    if (!searchState.query) return true;
+    const q = searchState.query.toLowerCase();
+    const searchFields = [p.id, p.name, p.flat, p.phone, p.email, p.club, p.category, p.gender].filter(Boolean).join(' ').toLowerCase();
+    return searchFields.includes(q);
+  });
+  
   put(root, h('h1', null, 'Player master'), h('div', { class: 'card' }, h('h2', null, 'Add or edit a player'), h('div', { class: 'form' },
     field('Player ID', (f.id = inp())), field('Name', (f.name = inp())), field('Gender', (f.gender = sel([['M', 'Male'], ['F', 'Female']], 'M'))), field('Category', (f.category = sel([['', '-'], ['Men', 'Men'], ['Women', 'Women'], ['Boys', 'Boys'], ['Girls', 'Girls'], ['Under 8 Boys', 'Under 8 Boys'], ['Under 8 Girls', 'Under 8 Girls'], ['Under 10 Boys', 'Under 10 Boys'], ['Under 10 Girls', 'Under 10 Girls'], ['Under 12 Boys', 'Under 12 Boys'], ['Under 12 Girls', 'Under 12 Girls'], ['Under 14 Boys', 'Under 14 Boys'], ['Under 14 Girls', 'Under 14 Girls'], ['Under 16 Boys', 'Under 16 Boys'], ['Under 16 Girls', 'Under 16 Girls'], ['Under 18 Boys', 'Under 18 Boys'], ['Under 18 Girls', 'Under 18 Girls']], ''))), field('Date of birth', (f.dob = inp({ type: 'date' }))), field('Flat', (f.flat = inp())), field('Phone', (f.phone = inp())), field('Email', (f.email = inp())), field('Club', (f.club = inp())),
     field('Status', (f.status = sel([['available', 'Available'], ['unavailable', 'Unavailable']], 'available'))),
@@ -288,8 +300,16 @@ export function players(root) {
       }
       const r = await run(() => api('POST', '/api/players/import', { commit: true, rows: [{ player_id: f.id.value, name: f.name.value, gender: f.gender.value, category: f.category.value, date_of_birth: f.dob.value, flat: f.flat.value, phone: f.phone.value, email: f.email.value, club: f.club.value, status: f.status.value, unavailability_reason: f.unavailabilityReason.value }] }).then((x) => { if (x.errors) throw new Error(x.rows[0].errors.join('; ')); })); if (r) { toast('Saved'); await load(); rerender(); } } }, 'Save player'))),
   h('div', { class: 'card' }, h('h2', null, 'Upload players (CSV)'), uploader('players', '/api/players/import')),
-  h('h2', null, `Players (${A.players.length})`), h('div', { class: 'scroll' }, h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['ID', 'Name', 'Gender', 'Category', 'Date of birth', 'Flat', 'Phone', 'Club', 'Status', ''].map((x) => h('th', null, x)))),
-    h('tbody', null, A.players.map((p) => {
+  h('h2', null, `Players (${filteredPlayers.length}${searchState.query ? ` of ${A.players.length}` : ''})`), 
+  h('div', { style: 'margin-bottom:12px' }, h('input', { 
+    type: 'search', 
+    placeholder: 'Search by ID, name, flat, phone, email, club...', 
+    value: searchState.query,
+    style: 'width:100%;padding:8px 12px;border:1px solid var(--line);border-radius:6px;font-size:14px',
+    oninput: (e) => { searchState.query = e.target.value.trim(); rerender(); }
+  })),
+  h('div', { class: 'scroll' }, h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['ID', 'Name', 'Gender', 'Category', 'Date of birth', 'Flat', 'Phone', 'Club', 'Status', ''].map((x) => h('th', null, x)))),
+    h('tbody', null, filteredPlayers.map((p) => {
       const isUnavailable = p.status === 'unavailable';
       const inLineup = isInDeclaredLineup(p.id);
       return h('tr', { class: 'click' + (isUnavailable ? ' unavailable-row' : ''), onclick: () => fill(p) },

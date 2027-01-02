@@ -348,11 +348,34 @@ function importPlayers(rows, commit) {
   const seen = new Set(), out = [];
   rows.forEach((r, i) => {
     const errs = [], id = String(r.player_id || '').trim(), name = String(r.name || '').trim(), g = gAbbr(r.gender), category = String(r.category || '').trim(), dob = String(r.date_of_birth || '').trim(), flat = String(r.flat || '').trim();
+    const status = String(r.status || 'available').trim();
+    const unavailabilityReason = String(r.unavailability_reason || '').trim();
+    
     if (!id) errs.push('player_id missing'); else if (seen.has(id)) errs.push('Duplicate ID'); seen.add(id);
     if (!name) errs.push('name missing');
     if (!g) errs.push('gender missing or invalid');
     if (dob && !validDate(dob)) errs.push('date_of_birth must be YYYY-MM-DD');
-    out.push({ line: i + 2, status: errs.length ? 'error' : by('players', id) ? 'update' : 'new', errors: errs, data: { id, name, gender: g, category: category || null, dob: dob || null, flat: flat || null, phone: r.phone || null, email: r.email || null, club: r.club || null } });
+    
+    // Validate: cannot mark unavailable if in declared lineup
+    if (status === 'unavailable' && commit) {
+      const existing = by('players', id);
+      if (existing && existing.status !== 'unavailable') {
+        // Check if player is in any declared lineups
+        for (const lineup of db.lineups || []) {
+          if (!lineup.lineup) continue;
+          for (const slotId in lineup.lineup) {
+            const players = lineup.lineup[slotId] || [];
+            if (players.includes(id)) {
+              errs.push('Cannot mark player as unavailable: they are in a declared lineup');
+              break;
+            }
+          }
+          if (errs.length) break;
+        }
+      }
+    }
+    
+    out.push({ line: i + 2, status: errs.length ? 'error' : by('players', id) ? 'update' : 'new', errors: errs, data: { id, name, gender: g, category: category || null, dob: dob || null, flat: flat || null, phone: r.phone || null, email: r.email || null, club: r.club || null, status: status || 'available', unavailabilityReason: unavailabilityReason || null } });
   });
   const valid = out.filter((r) => !r.errors.length);
   if (commit) {

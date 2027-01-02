@@ -1,6 +1,6 @@
 import * as E from './engine.js';
 import { put, h, api, session, run, fmtTime, toast } from './util.js';
-import { S, ix, go, entryName } from './store.js';
+import { S, ix, go, entryName, load } from './store.js';
 
 const STARTED = ['In progress', 'Suspended', 'Completed', 'Confirmed'];
 const STATE_LABEL = { Ready: 'Created', 'In progress': 'In progress', Suspended: 'Suspended', Completed: 'Completed', Confirmed: 'Finished', 'Not played': 'Not played' };
@@ -29,7 +29,7 @@ export function slotEditor(ev, squad, initial, { complete = true, disabled = [],
     for (const s of tpl) cards[s.id].classList.toggle('done', filled(s));
     progress.replaceChildren(h('div', { class: 'lu-progress-text' }, h('b', null, `${done} of ${tpl.length}`), ' matches filled'),
       h('div', { class: 'lu-bar' }, h('span', { style: `width:${Math.round((done / tpl.length) * 100)}%` })));
-    usage.replaceChildren(...squad.map((p) => {
+    usage.replaceChildren(...squad.filter((p) => p.status !== 'unavailable').map((p) => {
       const k = n[p.id] || 0, cls = k > c.maxPerPlayer ? ' over' : k === c.maxPerPlayer ? ' full' : k < c.minPerPlayer ? ' low' : '';
       return h('span', { class: 'lu-use' + cls, title: `${p.name}: ${k} of max ${c.maxPerPlayer} matches` }, p.name, h('b', null, `${k}/${c.maxPerPlayer}`));
     }));
@@ -50,7 +50,7 @@ export function slotEditor(ev, squad, initial, { complete = true, disabled = [],
       h('div', { class: 'lu-picks' }, E.SLOT_GENDERS[s.type].map((g, i) => {
         const sel = h('select', { disabled: off, 'aria-label': `${s.id} ${PICK[s.type][i]}`, onchange: (e) => { (val[s.id] ||= [])[i] = e.target.value; check(); } },
           h('option', { value: '' }, `Select ${PICK[s.type][i].toLowerCase()}…`),
-          squad.filter((p) => p.gender === g).map((p) => h('option', { value: p.id, 'data-name': p.name, selected: (val[s.id] || [])[i] === p.id }, p.name)));
+          squad.filter((p) => p.gender === g && p.status !== 'unavailable').map((p) => h('option', { value: p.id, 'data-name': p.name, selected: (val[s.id] || [])[i] === p.id }, p.name)));
         selects.push(sel);
         return sel;
       })));
@@ -62,7 +62,7 @@ export function slotEditor(ev, squad, initial, { complete = true, disabled = [],
 }
 
 const squadCard = (squad) => h('div', { class: 'card sq-card' }, [['M', 'Men'], ['F', 'Women']].map(([g, label]) => {
-  const list = squad.filter((p) => p.gender === g);
+  const list = squad.filter((p) => p.gender === g && p.status !== 'unavailable');
   return h('div', { class: 'sq-group' }, h('div', { class: 'lu-sub' }, `${label} (${list.length})`), h('div', { class: 'sq-list' }, list.map((p) => h('span', { class: 'sq-chip ' + g.toLowerCase() }, p.name))));
 }));
 
@@ -140,7 +140,9 @@ export async function home(root) {
     const entry = S.admin.entries.find((e) => e.id === entryId);
     if (!entry) localStorage.removeItem('adminSelectedEntryId');
     else {
-      const squad = entry.playerIds.map((pid) => S.admin.players.find((p) => p.id === pid)).filter(Boolean);
+      // Use server API to get squad (filters unavailable players server-side)
+      const squadData = await api('GET', `/api/entries/${entry.id}/squad`);
+      const squad = squadData.squad;
       let planData = {}; try { planData = await api('GET', `/api/entries/${entry.id}/plan`); } catch { /* no plan */ }
       return teamHome(root, { entry, ev: S.pub.events.find((e) => e.id === entry.eventId), squad, plan: planData.slots,
         savePlan: (slots) => run(() => api('PUT', `/api/entries/${entry.id}/plan`, { slots }), 'Default plan saved'),
@@ -163,7 +165,7 @@ export async function home(root) {
           h('div', { class: 'cap-tie-actions' }, h('button', { class: 'btn', onclick: () => { localStorage.setItem('adminSelectedEntryId', x.id); home(root); } }, 'Manage line-ups')));
       })));
   }
-  teamHome(root, { entry: d.entry, ev: ix.events[d.entry.eventId], squad: d.squad, plan: d.plan,
+  teamHome(root, { entry: d.entry, ev: ix.events[d.entry.eventId], squad: d.squad.filter((p) => p.status !== 'unavailable'), plan: d.plan,
     savePlan: (slots) => run(() => api('PUT', `/api/entries/${d.entry.id}/plan`, { slots }), 'Default plan saved') });
 }
 
@@ -175,8 +177,13 @@ export async function lineup(root, { id }, keep = {}) {
     if (entryId) {
       const entry = S.admin.entries.find((e) => e.id === entryId);
       if (!entry) return put(root, h('p', { class: 'err' }, 'Entry not found. Please select a team from the Line-ups page.'));
-      const squad = entry.playerIds.map((pid) => S.admin.players.find((p) => p.id === pid)).filter(Boolean);
-      [d, sq] = await Promise.all([api('GET', `/api/ties/${id}/lineup?entryId=${entryId}`), { entry, squad }]);
+      // Use server API to get squad (filters unavailable players server-side)
+      const [squadData, lineupData] = await Promise.all([
+        api('GET', `/api/entries/${entry.id}/squad`),
+        api('GET', `/api/ties/${id}/lineup?entryId=${entryId}`)
+      ]);
+      d = lineupData;
+      sq = { entry, squad: squadData.squad };
     } else {
       [d, sq] = await Promise.all([api('GET', `/api/ties/${id}/lineup`), api('GET', '/api/my/squad')]);
     }
@@ -192,11 +199,12 @@ export async function lineup(root, { id }, keep = {}) {
   const lockLabels = Object.fromEntries(d.created.map((x) => [x, STATE_LABEL[fixed[x]?.state] || 'Created']));
   const btn = h('button', { class: 'btn', onclick: async () => {
     const body = entryId ? { slots: ed.get(), entryId } : { slots: ed.get() };
-    if (await run(() => api('PUT', `/api/ties/${id}/lineup`, body), submitted ? 'Line-up updated' : 'Line-up submitted')) go('#/captain');
-    else lineup(root.replaceChildren() || root, { id }, ed.get());
+    if (await run(() => api('PUT', `/api/ties/${id}/lineup`, body), submitted ? 'Line-up updated' : 'Line-up submitted')) {
+      await load();
+      go('#/captain');
+    } else lineup(root.replaceChildren() || root, { id }, ed.get());
   } }, submitted ? 'Update line-up' : 'Submit line-up');
   const hint = h('div', { class: 'lu-hint' });
-  console.log('Lineup data:', { locked: d.locked, anyStarted, started, created: d.created });
   const ed = slotEditor(ev, sq.squad, initial, { disabled: d.locked || anyStarted ? tpl.map((x) => x.id) : d.created, lockLabels: lockLabels, onChange: (v) => {
     btn.disabled = d.locked || anyStarted || allFixed || v.errors.length > 0;
     hint.textContent = d.locked ? 'Locked: ask the organiser to approve a change.' : anyStarted ? `Line-up cannot be changed: ${d.created.join(', ')} ${d.created.length > 1 ? 'matches have' : 'match has'} already been created. All slots are locked.` : allFixed ? 'All matches are created; nothing left to change.' : v.errors.length ? 'Complete the line-up and fix any issues to submit.' : 'Ready to submit.';

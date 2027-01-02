@@ -1126,7 +1126,7 @@ route('POST', '/api/matches/:id/restart', (c) => {
 
 // --- team ties & line-ups
 const captainEntry = (c, entryId) => { role(c, 'captain'); if (c.u.entryId !== entryId) throw forbid('Not your team'); return must('entries', entryId, 'Team'); };
-const squadOf = (e) => (e.playerIds || []).map((id) => by('players', id)).filter(Boolean);
+const squadOf = (e) => (e.playerIds || []).map((id) => by('players', id)).filter((p) => p && p.status !== 'unavailable');
 const storeLineup = (tieId, entryId, kind, slots) => {
   let l = db.lineups.find((x) => x.tieId === tieId && x.entryId === entryId && x.kind === kind);
   if (!l) db.lineups.push((l = { id: nextId('LU'), tieId, entryId, kind }));
@@ -1137,11 +1137,11 @@ const tieSide = (t, entryId) => (t.entryAId === entryId ? 'A' : t.entryBId === e
 
 route('GET', '/api/my/squad', (c) => {
   role(c, 'captain'); const e = must('entries', c.u.entryId, 'Team');
-  const squad = squadOf(e).map(({ id, name, gender }) => ({ id, name, gender }));
+  const squad = squadOf(e).map(({ id, name, gender, status }) => ({ id, name, gender, status }));
   const plan = loadLineup(null, e.id, 'plan');
   return { entry: { id: e.id, name: e.name, eventId: e.eventId }, squad, plan };
 });
-route('GET', '/api/entries/:id/squad', (c) => { role(c, 'organiser', 'admin'); const e = must('entries', c.p.id, 'Team'); return { squad: squadOf(e).map(({ id, name, gender }) => ({ id, name, gender })) }; });
+route('GET', '/api/entries/:id/squad', (c) => { role(c, 'organiser', 'admin'); const e = must('entries', c.p.id, 'Team'); return { squad: squadOf(e).map(({ id, name, gender, status }) => ({ id, name, gender, status })) }; });
 route('GET', '/api/entries/:id/plan', (c) => { role(c, 'organiser', 'admin'); const e = must('entries', c.p.id, 'Team'); const plan = loadLineup(null, e.id, 'plan'); return { slots: plan || {} }; });
 route('PUT', '/api/entries/:id/plan', (c) => {
   if (c.u && (c.u.role === 'organiser' || c.u.role === 'admin')) {
@@ -1351,15 +1351,12 @@ route('POST', '/api/oci/restore', async (c) => {
   const folderName = OCI_FOLDER || (c.b.folderName || '').trim();
   const filename = c.b.filename || null;
 
-  console.log(`Attempting restore from OCI. Folder: ${folderName || '(none)'}, Filename: ${filename}`);
-
   let backupData;
   let loadedFrom = '';
 
   try {
     backupData = await OCI.restoreAllData(filename);
     loadedFrom = filename || 'latest/backup.json';
-    console.log('Loaded backup from file:', loadedFrom);
 
     // Check if backupData is in the expected format
     if (!backupData || typeof backupData !== 'object') {
@@ -1368,17 +1365,14 @@ route('POST', '/api/oci/restore', async (c) => {
 
     // Handle corrupted backup (array instead of object)
     if (Array.isArray(backupData)) {
-      console.log('Backup file is corrupted (array instead of object), trying individual files...');
       throw new Error('Corrupted backup format');
     }
 
     // Ensure backupData has the expected structure
     if (!backupData.data && !backupData.timestamp) {
-      console.log('Backup file missing required fields, trying individual files...');
       throw new Error('Invalid backup structure');
     }
   } catch (backupError) {
-    console.log('Backup file not found or corrupted, trying to load individual files...', backupError.message);
     const loadedData = {};
     let loadedCount = 0;
 
@@ -1388,9 +1382,8 @@ route('POST', '/api/oci/restore', async (c) => {
         const items = data.items || data;
         loadedData[k] = Array.isArray(items) ? items : [];
         loadedCount++;
-        console.log(`Loaded ${k} from OCI (${loadedData[k].length} items)`);
       } catch (e) {
-        console.log(`Failed to load ${k}: ${e.message}`);
+        // Silently skip failed collections
       }
     }
 
@@ -1405,9 +1398,6 @@ route('POST', '/api/oci/restore', async (c) => {
     };
     loadedFrom = `${loadedCount} individual files`;
   }
-
-  console.log('Backup data keys:', backupData ? Object.keys(backupData) : 'null');
-  console.log('Backup data.data keys:', backupData.data ? Object.keys(backupData.data) : 'null');
 
   if (!backupData.data || Object.keys(backupData.data).length === 0) {
     console.error('Invalid backup format - no data found');

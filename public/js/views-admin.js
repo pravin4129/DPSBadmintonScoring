@@ -268,8 +268,8 @@ export function players(root) {
   if (!A) return put(root, h('p', null, 'Loading admin data...'));
 
   // Check if player is in any declared lineups
-  const isInDeclaredLineup = (playerId) => {
-    const lineups = A.lineups || [];
+  const isInDeclaredLineup = (playerId, adminData = A) => {
+    const lineups = adminData.lineups || [];
     for (const lineup of lineups) {
       if (!lineup.lineup) continue;
       for (const slotId in lineup.lineup) {
@@ -294,10 +294,13 @@ export function players(root) {
 
   // Function to render player rows (for efficient search updates)
   const renderPlayerRows = () => {
-    const tbody = playersTableBody;
+    const tbody = document.getElementById('players-tbody');
     if (!tbody) return;
 
-    const currentPlayers = A.players.filter((p) => {
+    const adminData = S.admin;
+    if (!adminData) return;
+
+    const currentPlayers = adminData.players.filter((p) => {
       if (!playersSearchState.query) return true;
       const q = playersSearchState.query.toLowerCase();
       const searchFields = [p.id, p.name, p.flat, p.phone, p.email, p.club, p.category, p.gender].filter(Boolean).join(' ').toLowerCase();
@@ -306,13 +309,13 @@ export function players(root) {
 
     tbody.replaceChildren(...currentPlayers.map((p) => {
       const isUnavailable = p.status === 'unavailable';
-      const inLineup = isInDeclaredLineup(p.id);
+      const inLineup = isInDeclaredLineup(p.id, adminData);
       const isEditing = inlineEditState.editingId === p.id;
 
       if (isEditing) {
         const edit = inlineEditState.editData;
         return h('tr', { class: 'editing-row' },
-          h('td', null, h('input', { value: edit.id || p.id, style: 'width:60px;padding:4px' })),
+          h('td', null, h('input', { value: edit.id || p.id, style: 'width:60px;padding:4px', oninput: (e) => { edit.id = e.target.value; } })),
           h('td', null, h('input', { value: edit.name || p.name, style: 'width:120px;padding:4px', oninput: (e) => { edit.name = e.target.value; } })),
           h('td', null, sel([['M', 'Male'], ['F', 'Female']], edit.gender || p.gender, { style: 'width:70px;padding:4px', onchange: (e) => { edit.gender = e.target.value; } })),
           h('td', null, sel([['', '-'], ['Men', 'Men'], ['Women', 'Women'], ['Boys', 'Boys'], ['Girls', 'Girls'], ['Under 10 Boys', 'Under 10 Boys'], ['Under 10 Girls', 'Under 10 Girls'], ['Under 12 Boys', 'Under 12 Boys'], ['Under 12 Girls', 'Under 12 Girls'], ['Under 14 Boys', 'Under 14 Boys'], ['Under 14 Girls', 'Under 14 Girls'], ['Under 16 Boys', 'Under 16 Boys'], ['Under 16 Girls', 'Under 16 Girls'], ['Under 18 Boys', 'Under 18 Boys'], ['Under 18 Girls', 'Under 18 Girls']], edit.category || p.category || '', { style: 'width:100px;padding:4px', onchange: (e) => { edit.category = e.target.value; } })),
@@ -320,7 +323,10 @@ export function players(root) {
           h('td', null, h('input', { value: edit.flat || p.flat || '', style: 'width:60px;padding:4px', oninput: (e) => { edit.flat = e.target.value; } })),
           h('td', null, h('input', { value: edit.phone || p.phone || '', style: 'width:100px;padding:4px', oninput: (e) => { edit.phone = e.target.value; } })),
           h('td', null, h('input', { value: edit.club || p.club || '', style: 'width:80px;padding:4px', oninput: (e) => { edit.club = e.target.value; } })),
-          h('td', null, sel([['available', 'Available'], ['unavailable', 'Unavailable']], edit.status || p.status || 'available', { style: 'width:100px;padding:4px', onchange: (e) => { edit.status = e.target.value; } })),
+          h('td', null, h('div', null,
+            sel([['available', 'Available'], ['unavailable', 'Unavailable']], edit.status || p.status || 'available', { style: 'width:100px;padding:4px;margin-bottom:4px', onchange: (e) => { edit.status = e.target.value; } }),
+            sel([['', '-'], ['injured', 'Injured'], ['sick', 'Sick'], ['away', 'Away'], ['other', 'Other']], edit.unavailabilityReason || p.unavailabilityReason || '', { style: 'width:100px;padding:4px', onchange: (e) => { edit.unavailabilityReason = e.target.value; } })
+          )),
           h('td', null, h('div', { class: 'row' },
             h('button', { class: 'btn sm', onclick: async () => {
               if (edit.status === 'unavailable' && isInDeclaredLineup(p.id)) {
@@ -378,7 +384,7 @@ export function players(root) {
     // Update the count display
     const countEl = document.querySelector('h2');
     if (countEl) {
-      countEl.textContent = `Players (${currentPlayers.length}${playersSearchState.query ? ` of ${A.players.length}` : ''})`;
+      countEl.textContent = `Players (${currentPlayers.length}${playersSearchState.query ? ` of ${adminData.players.length}` : ''})`;
     }
   };
   
@@ -394,7 +400,7 @@ export function players(root) {
       }
       const r = await run(() => api('POST', '/api/players/import', { commit: true, rows: [{ player_id: f.id.value, name: f.name.value, gender: f.gender.value, category: f.category.value, date_of_birth: f.dob.value, flat: f.flat.value, phone: f.phone.value, email: f.email.value, club: f.club.value, status: f.status.value, unavailability_reason: f.unavailabilityReason.value }] }).then((x) => { if (x.errors) throw new Error(x.rows[0].errors.join('; ')); })); if (r) { toast('Saved'); await load(); renderPlayerRows(); } } }, 'Save player'))),
   h('div', { class: 'card' }, h('h2', null, 'Upload players (CSV)'), uploader('players', '/api/players/import')),
-  h('h2', null, `Players (${filteredPlayers.length}${playersSearchState.query ? ` of ${A.players.length}` : ''})`),
+  h('h2', null, `Players (${filteredPlayers.length}${playersSearchState.query ? ` of ${S.admin?.players?.length || A.players.length}` : ''})`),
   h('div', { style: 'margin-bottom:12px' }, h('input', {
     type: 'search',
     placeholder: 'Search by ID, name, flat, phone, email, club...',
@@ -403,7 +409,7 @@ export function players(root) {
     oninput: (e) => { playersSearchState.query = e.target.value.trim(); renderPlayerRows(); }
   })),
   h('div', { class: 'scroll' }, h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['ID', 'Name', 'Gender', 'Category', 'Date of birth', 'Flat', 'Phone', 'Club', 'Status', ''].map((x) => h('th', null, x)))),
-    h('tbody', { id: 'players-tbody', ref: (el) => { playersTableBody = el; } }, []))
+    h('tbody', { id: 'players-tbody', ref: (el) => { playersTableBody = el; } }, []))))
 
   // Initial render of table rows
   setTimeout(renderPlayerRows, 0);

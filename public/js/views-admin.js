@@ -403,7 +403,7 @@ export function players(root) {
     oninput: (e) => { playersSearchState.query = e.target.value.trim(); renderPlayerRows(); }
   })),
   h('div', { class: 'scroll' }, h('table', { class: 'tbl' }, h('thead', null, h('tr', null, ['ID', 'Name', 'Gender', 'Category', 'Date of birth', 'Flat', 'Phone', 'Club', 'Status', ''].map((x) => h('th', null, x)))),
-    h('tbody', { id: 'players-tbody', ref: (el) => { playersTableBody = el; } }, []))
+    h('tbody', { id: 'players-tbody', ref: (el) => { playersTableBody = el; } }, [])))
 
   // Initial render of table rows
   setTimeout(renderPlayerRows, 0);
